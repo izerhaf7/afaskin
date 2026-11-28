@@ -81,6 +81,15 @@ class _ResultViewState extends State<ResultView> {
   int _viewPage = 0;
   final PageController _viewPager = PageController();
 
+  /// Urutan view yang punya halaman peta, sejajar dengan halaman PageView.
+  List<int> _urutanView = const [];
+
+  /// Indeks halaman untuk satu view, atau null bila view itu tidak berhalaman.
+  int? _halamanUntukView(int view) {
+    final i = _urutanView.indexOf(view);
+    return i < 0 ? null : i;
+  }
+
   @override
   void dispose() {
     _viewPager.dispose();
@@ -112,6 +121,18 @@ class _ResultViewState extends State<ResultView> {
       _selected = sama ? null : area.label;
     });
     if (sama) return;
+    // Pindahkan peta ke halaman foto tempat lesi itu berada.
+    //
+    // Tanpa ini, menekan kartu sorotan milik foto samping menyorot area yang
+    // kotaknya tidak terlihat: peta masih menampilkan foto depan, dan halaman
+    // samping baru terlihat kalau pengguna menggeser sendiri. Indeks halaman
+    // dicari dari urutan view yang benar-benar punya foto, bukan dari
+    // area.viewIndex (view tanpa foto tidak punya halaman).
+    final halaman = _halamanUntukView(area.viewIndex);
+    if (halaman != null && halaman != _viewPage) {
+      _viewPager.jumpToPage(halaman);
+      setState(() => _viewPage = halaman);
+    }
     // Gulir setelah kerangka diperbarui, supaya posisi kartu sudah final.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ctx = _closeupKey.currentContext;
@@ -162,6 +183,8 @@ class _ResultViewState extends State<ResultView> {
             if (a.viewIndex == v) a,
         ],
     };
+    // Dipakai _selectArea untuk memindahkan peta ke halaman view tertentu.
+    _urutanView = viewYangAda;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
@@ -184,9 +207,17 @@ class _ResultViewState extends State<ResultView> {
         AfaCard(
           child: Column(
             children: [
-              // Carousel: satu halaman per foto yang benar-benar ada. Sebelumnya
-              // hanya foto depan yang dipetakan, sehingga lesi di pipi samping
-              // terdeteksi model tetapi tidak pernah tampil di peta.
+              // Ukuran peta sama seperti sebelum ada carousel: selebar kartu
+              // dibatasi [maxWidth], dan tingginya mengikuti bentuk asli foto.
+              //
+              // Foto yang dianalisis selalu hasil crop PERSEGI ([cropPhoto]
+              // mengeluarkan sisi x sisi), jadi peta itu persegi, bukan persegi
+              // panjang. Percobaan sebelumnya memaksa tinggi 4/3 lebar sehingga
+              // peta memanjang ke bawah — itu yang perlu dihindari.
+              //
+              // Yang ditambahkan hanya kemampuan menggeser: tiap foto menjadi
+              // satu halaman, dan halaman yang tidak muat di layar tetap selebar
+              // kotak yang sama.
               if (viewYangAda.length <= 1)
                 Center(
                   child: ConstrainedBox(
@@ -202,31 +233,43 @@ class _ResultViewState extends State<ResultView> {
                   ),
                 )
               else
-                SizedBox(
-                  height: 340,
-                  child: PageView(
-                    controller: _viewPager,
-                    onPageChanged: (i) => setState(() => _viewPage = i),
-                    children: [
-                      for (final v in viewYangAda)
-                        Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: AppSpacing.xxs,
-                          ),
-                          child: Center(
-                            child: ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 300),
-                              child: FaceMap(
-                                photo: viewPhotos[v],
-                                areas: areasPerView[v] ?? const [],
-                                selectedAreaId: _selectedAreaId,
-                                onTapArea: (a) => _selectArea(a, conditions),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    const maxW = 300.0;
+                    final w = constraints.maxWidth < maxW
+                        ? constraints.maxWidth
+                        : maxW;
+                    // Persegi, dan ukurannya sama dengan peta satu foto.
+                    //
+                    // Tinggi harus ditetapkan pada KOTAK LUAR, karena PageView
+                    // menuntut tinggi terbatas. Kalau FaceMap diberi kotak
+                    // persegi, AspectRatio di dalamnya menyusut mengikuti tinggi
+                    // itu — percobaan sebelumnya memberi tinggi = lebar sehingga
+                    // peta menyusut dari 300x400 menjadi 225x300. Jadi tingginya
+                    // memakai 4/3 lebar (tinggi peta 3:4 yang lama), sementara
+                    // FaceMap sendiri digambar persegi dan ditengahkan.
+                    return SizedBox(
+                      height: w * 4 / 3,
+                      child: PageView(
+                        controller: _viewPager,
+                        onPageChanged: (i) => setState(() => _viewPage = i),
+                        children: [
+                          for (final v in viewYangAda)
+                            Center(
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(maxWidth: maxW),
+                                child: FaceMap(
+                                  photo: viewPhotos[v],
+                                  areas: areasPerView[v] ?? const [],
+                                  selectedAreaId: _selectedAreaId,
+                                  onTapArea: (a) => _selectArea(a, conditions),
+                                ),
                               ),
                             ),
-                          ),
-                        ),
-                    ],
-                  ),
+                        ],
+                      ),
+                    );
+                  },
                 ),
               if (viewYangAda.length > 1) ...[
                 const SizedBox(height: AppSpacing.xs),

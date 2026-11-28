@@ -63,7 +63,11 @@ class GuidanceConfig {
     this.oval = const Rect.fromLTWH(0.18, 0.14, 0.64, 0.62),
     this.minLuminance = 70,
     this.maxLuminance = 215,
-    this.minFaceToOvalWidth = 0.75,
+    // 0,90: wajah harus hampir memenuhi oval. Nilai 0,75 sempat dipakai dan
+    // hasilnya wajah terlihat jauh — pengguna menilai wajahnya kecil di foto.
+    // Batas atas tetap 1,15 supaya wajah yang sedikit lebih besar dari oval
+    // (mis. dagu di tepi) masih diterima, bukan ditolak.
+    this.minFaceToOvalWidth = 0.90,
     this.maxFaceToOvalWidth = 1.15,
     this.maxCenterOffset = 0.20,
     this.maxAngle = 15,

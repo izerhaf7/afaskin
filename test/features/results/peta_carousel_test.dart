@@ -9,6 +9,7 @@ import 'package:afaskin/features/analysis/result_page.dart';
 import 'package:afaskin/features/recommendation/recommendation_providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
 
 /// Peta wajah harus punya satu halaman per foto yang dianalisis.
@@ -37,10 +38,18 @@ AnalysisResult _hasil({int? lesiDiView}) {
   return AnalysisResult.fromJson(d);
 }
 
+/// JPEG persegi kecil (120x120), meniru hasil crop analisis.
+Future<Uint8List> _fotoPersegi() async {
+  final src = img.Image(width: 120, height: 120);
+  img.fill(src, color: img.ColorRgb8(200, 170, 150));
+  return Uint8List.fromList(img.encodeJpg(src));
+}
+
 Future<void> _pump(
   WidgetTester tester,
   AnalysisResult result, {
   List<Uint8List> samping = const [],
+  Uint8List? foto,
 }) async {
   tester.view.physicalSize = const Size(420, 9000);
   tester.view.devicePixelRatio = 1;
@@ -57,7 +66,7 @@ Future<void> _pump(
         home: Scaffold(
           body: ResultView(
             result: result,
-            photo: Uint8List.fromList([1, 2, 3]),
+            photo: foto,
             sidePhotos: samping,
           ),
         ),
@@ -65,7 +74,15 @@ Future<void> _pump(
     ),
   );
   await tester.pump();
-  await tester.pump(const Duration(milliseconds: 100));
+  // Peta men-decode JPEG lewat instantiateImageCodec, yang butuh event loop
+  // sungguhan; tanpa runAsync gambarnya tidak pernah selesai dan peta jatuh ke
+  // mode skema berasio 3:4, sehingga rasio persegi tidak pernah teruji.
+  if (foto != null || samping.isNotEmpty) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 50)),
+    );
+  }
+  await tester.pump(const Duration(milliseconds: 300));
 }
 
 void main() {
@@ -133,6 +150,32 @@ void main() {
     // Tiga foto = tiga titik. Dibaca dari widget, bukan dari piksel golden:
     // pembacaan visual pernah salah menghitung, sedangkan angka ini pasti.
     expect(tester.widget<ViewDots>(find.byType(ViewDots)).count, 3);
+  });
+
+  testWidgets('ukuran peta sama dengan sebelum ada carousel, dan persegi', (
+    tester,
+  ) async {
+    // Foto nyata, bukan byte palsu: dengan byte palsu peta jatuh ke mode skema
+    // berasio 3:4 sehingga rasio persegi tidak pernah teruji. Foto analisis
+    // selalu hasil crop persegi, jadi fixture-nya persegi.
+    final foto = await _fotoPersegi();
+
+    await _pump(tester, _hasil(), foto: foto);
+    final tunggal = tester.getSize(find.byType(FaceMap));
+
+    await _pump(
+      tester,
+      _hasil(),
+      foto: foto,
+      samping: [await _fotoPersegi(), await _fotoPersegi()],
+    );
+    final carousel = tester.getSize(find.byType(FaceMap));
+
+    expect(carousel, tunggal,
+        reason: 'carousel tidak boleh mengubah ukuran peta');
+    // Peta harus PERSEGI. Versi yang memaksa tinggi = lebar membuat peta
+    // menyusut 300x400 -> 225x300; versi 4/3 membuatnya persegi panjang.
+    expect(carousel.width / carousel.height, closeTo(1.0, 0.01));
   });
 
   testWidgets('label view menyebut depan', (tester) async {

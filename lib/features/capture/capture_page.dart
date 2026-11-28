@@ -173,11 +173,15 @@ class _CapturePageState extends ConsumerState<CapturePage>
     try {
       raw = await picker.pick();
     } on PlatformException {
-      // Picker refused the request (a file that vanished, a provider that
-      // returned no URI). Show why instead of failing silently.
+      // Picker menolak permintaan. Kasus paling sering: entri galeri yang
+      // filenya sudah tidak ada. MediaStore tetap menyimpan entri walau file
+      // dihapus (mis. dibersihkan oleh galeri atau File Manager), sehingga
+      // thumbnail masih tampil di "Recent" tetapi URI-nya tidak bisa dibuka.
+      // Tanpa pesan khusus, pengguna hanya melihat "Foto tidak bisa dibaca"
+      // dan tidak tahu bahwa masalahnya ada di galeri, bukan di aplikasi.
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text(AppStrings.photoReadError)),
+          const SnackBar(content: Text(AppStrings.photoMissing)),
         );
       }
       return;
@@ -270,73 +274,35 @@ class _CapturePageState extends ConsumerState<CapturePage>
     return Scaffold(
       appBar: AppBar(title: const Text(AppStrings.captureTitle)),
       body: SafeArea(
-        child: Stack(
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.md,
-                0,
-                AppSpacing.md,
-                AppSpacing.md,
-              ),
-              child: Column(
-                children: [
-                  if (_phase == _Phase.camera) _StepHeader(shot: _shot),
-                  Expanded(child: _body()),
-                  const SizedBox(height: AppSpacing.sm),
-                  if (_shot == 0)
-                    AfaButton.secondary(
-                      label: AppStrings.pickFromGallery,
-                      icon: Icons.photo_library_outlined,
-                      onPressed: _fromGallery,
-                    )
-                  else
-                    AfaButton.secondary(
-                      label: AppStrings.skipSidePhotos,
-                      icon: Icons.skip_next_rounded,
-                      onPressed: () => unawaited(_analyze()),
-                    ),
-                ],
-              ),
-            ),
-            // Preparing the photo used to replace this whole page with a
-            // spinner, so the camera frame disappeared and snapped back after
-            // every shot. The page now stays put and only a scrim fades in.
-            //
-            // The loader sits on a white card: the body text is ink coloured,
-            // and on the dark scrim alone it had almost no contrast (roughly
-            // 2:1), which made the label unreadable exactly when the user is
-            // waiting and looking at it.
-            IgnorePointer(
-              ignoring: !_processing,
-              child: AnimatedOpacity(
-                opacity: _processing ? 1 : 0,
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-                child: ColoredBox(
-                  color: AppColors.scrim,
-                  child: _processing
-                      ? Center(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: AppSpacing.lg,
-                              vertical: AppSpacing.md,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.white,
-                              borderRadius: BorderRadius.circular(24),
-                            ),
-                            child: const LoadingView(
-                              message: AppStrings.processingPhoto,
-                            ),
-                          ),
-                        )
-                      : const SizedBox.shrink(),
+        child: _processing
+            ? const LoadingView(message: AppStrings.processingPhoto)
+            : Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  0,
+                  AppSpacing.md,
+                  AppSpacing.md,
+                ),
+                child: Column(
+                  children: [
+                    if (_phase == _Phase.camera) _StepHeader(shot: _shot),
+                    Expanded(child: _body()),
+                    const SizedBox(height: AppSpacing.sm),
+                    if (_shot == 0)
+                      AfaButton.secondary(
+                        label: AppStrings.pickFromGallery,
+                        icon: Icons.photo_library_outlined,
+                        onPressed: _fromGallery,
+                      )
+                    else
+                      AfaButton.secondary(
+                        label: AppStrings.skipSidePhotos,
+                        icon: Icons.skip_next_rounded,
+                        onPressed: () => unawaited(_analyze()),
+                      ),
+                  ],
                 ),
               ),
-            ),
-          ],
-        ),
       ),
     );
   }

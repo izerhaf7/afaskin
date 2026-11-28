@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'dart:ui' show Rect;
 
 import 'package:afaskin/features/capture/photo_processing.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,5 +44,36 @@ void main() {
       () => preparePhotoForUpload(Uint8List.fromList([1, 2, 3, 4, 5])),
       throwsA(isA<PhotoDecodeException>()),
     );
+  });
+
+  test('crop persegi dibatasi 1200 px, bukan mengikuti ukuran foto', () {
+    // Foto galeri besar: setelah disiapkan 2048x1536, crop penuh meminta
+    // sisi 1536 px. Keluarannya tetap 1200 karena ada batas atas di cropPhoto.
+    // Test ini mengunci batas itu: kalau seseorang "memperbaiki" resolusi
+    // dengan menaikkan kMaxUploadSide saja, angka ini tidak berubah dan
+    // klaim perbaikan resolusi jadi keliru.
+    final src = img.Image(width: 2048, height: 1536);
+    img.fill(src, color: img.ColorRgb8(180, 140, 120));
+    final out = cropPhoto(
+      img.encodeJpg(src),
+      const Rect.fromLTWH(0, 0, 2048, 1536),
+      target: 1200,
+    );
+    final decoded = img.decodeJpg(out)!;
+    expect((decoded.width, decoded.height), (1200, 1200));
+  });
+
+  test('crop foto kamera 1080x1920 menghasilkan 1080 persegi', () {
+    // Jalur kamera: veryHigh beri 1080x1920, sisi terpendek 1080, jadi target
+    // yang diminta layar "Atur posisi" adalah 1080 — di bawah batas 1200.
+    final src = img.Image(width: 1080, height: 1920);
+    img.fill(src, color: img.ColorRgb8(180, 140, 120));
+    final out = cropPhoto(
+      img.encodeJpg(src),
+      const Rect.fromLTWH(0, 420, 1080, 1080),
+      target: 1080,
+    );
+    final decoded = img.decodeJpg(out)!;
+    expect((decoded.width, decoded.height), (1080, 1080));
   });
 }

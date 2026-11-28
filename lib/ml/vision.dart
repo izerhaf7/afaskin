@@ -357,6 +357,10 @@ ViewResult processRgb(
     skip = near == 'cheek_left' ? 'cheek_right' : 'cheek_left';
   }
 
+  // Anggaran jumlah petak per foto. 0 / tidak ada = tidak dibatasi.
+  // Diturunkan dari waktu terukur: satu petak ~286 ms di HP kelas Redmi 9T.
+  final maxTilesRaw = (scanCfg['max_tiles_per_view'] as num?)?.toInt() ?? 0;
+  final maxTiles = maxTilesRaw > 0 ? maxTilesRaw : null;
   final areaRel = (scanCfg['area_rel'] as Map).cast<String, num>();
   final tileRel = (scanCfg['tile_rel'] as num).toDouble();
   final stride = (scanCfg['stride'] as num).toDouble();
@@ -417,6 +421,13 @@ ViewResult processRgb(
     final thr = med * hairRel;
     kept = [for (var i = 0; i < candidates.length; i++) if (lum[i] >= thr) candidates[i]];
   }
+  // Batasi jumlah petak. Dilakukan setelah filter rambut supaya petak yang
+  // dibuang adalah yang memang tidak informatif, bukan yang sekadar terakhir.
+  kept = batasiPetak(
+    kept,
+    regionDari: (c) => c.region,
+    budget: maxTiles,
+  );
   final tiles = [for (final c in kept) sampleSquare(im, c.x, c.y, c.s, inputSize)];
   final tileRegions = [for (final c in kept) c.region];
   final tileRects = [
@@ -437,4 +448,90 @@ ViewResult processRgb(
     sharpness: (sharp * 10).roundToDouble() / 10,
     brightness: (light * 10).roundToDouble() / 10,
   );
+}
+
+/// Pilih sebagian petak sampai jumlahnya tidak melebihi [budget].
+///
+/// Kenapa perlu: satu petak 224 px memakan ~286 ms di Redmi 9T (ResNet50,
+/// XNNPACK 8 thread). Grid lama menghasilkan 92-105 petak per foto, jadi 32
+/// detik untuk satu sisi dan ~96 detik untuk tiga sisi.
+///
+/// Cara memilih: anggaran dibagi ke tiap region sebanding jumlah kandidatnya,
+/// lalu dari tiap region diambil petak dengan jarak seragam. Jadi bukan
+/// memotong ekor daftar (yang akan menghapus seluruh region terakhir), dan
+/// bukan pula mengambil acak (yang membuat hasil analisis berubah-ubah antar
+/// percobaan pada foto yang sama).
+///
+/// [budget] null/<=0 berarti tidak dibatasi.
+List<T> batasiPetak<T>(
+  List<T> petak, {
+  required String Function(T) regionDari,
+  required int? budget,
+}) {
+  if (budget == null || budget <= 0 || petak.length <= budget) return petak;
+
+  // Kelompokkan mempertahankan urutan asli, supaya petak sesudahnya tetap
+  // tersusun seperti grid: kiri-ke-kanan, atas-ke-bawah per region.
+  final perRegion = <String, List<int>>{};
+  for (var i = 0; i < petak.length; i++) {
+    perRegion.putIfAbsent(regionDari(petak[i]), () => []).add(i);
+  }
+  final kunci = perRegion.keys.toList();
+
+  // Bagi anggaran sebanding ukuran region.
+  //
+  // Undianminimum satu petak per region hanya berlaku bila anggaran memang
+  // mencukupi. Kalau anggaran lebih kecil dari jumlah region (mis. 1 petak untuk
+  // 5 region), yang diambil adalah region terbesar sekaligus: lebih baik
+  // memeriksa satu area dengan benar daripada melewati batas anggaran.
+  final kuota = <String, int>{};
+  var sisa = budget;
+  final cukup = budget >= kunci.length;
+  for (final k in kunci) {
+    final n = perRegion[k]!.length;
+    final bagian = (budget * n / petak.length).floor();
+    final ambil = cukup ? bagian.clamp(1, n) : 0;
+    kuota[k] = ambil;
+    sisa -= ambil;
+  }
+  if (!cukup) {
+    // Ambil region terbesar sebanyak anggaran.
+    final terbesar = kunci.reduce(
+      (a, b) => perRegion[a]!.length >= perRegion[b]!.length ? a : b,
+    );
+    kuota[terbesar] = budget;
+    sisa = 0;
+  }
+  // Sisa anggaran dibagikan ke region yang masih punya petak belum terpakai.
+  while (sisa > 0) {
+    var dibagi = false;
+    for (final k in kunci) {
+      if (sisa <= 0) break;
+      if (kuota[k]! < perRegion[k]!.length) {
+        kuota[k] = kuota[k]! + 1;
+        sisa--;
+        dibagi = true;
+      }
+    }
+    if (!dibagi) break;
+  }
+
+  // Ambil petak dengan jarak seragam di dalam tiap region.
+  final terpilih = <int>{};
+  for (final k in kunci) {
+    final idx = perRegion[k]!;
+    // Kuota 0 berarti region ini memang tidak kebagian (anggaran sangat kecil).
+    if (kuota[k]! <= 0) continue;
+    final ambil = kuota[k]!.clamp(1, idx.length);
+    if (ambil >= idx.length) {
+      terpilih.addAll(idx);
+      continue;
+    }
+    for (var j = 0; j < ambil; j++) {
+      final pos = (j * idx.length / ambil).floor().clamp(0, idx.length - 1);
+      terpilih.add(idx[pos]);
+    }
+  }
+  final urut = terpilih.toList()..sort();
+  return [for (final i in urut) petak[i]];
 }

@@ -10,7 +10,9 @@ const _cfg = GuidanceConfig();
 FaceObservation _face({
   double dx = 0,
   double dy = 0,
-  double scale = 0.85,
+  // 0,95: wajah yang mengisi oval. Ambang "terlalu jauh" sekarang 0,90 (dulu
+  // 0,75), jadi fixture default harus wajah yang benar-benar pas di bingkai.
+  double scale = 0.95,
   double? yaw = 0,
   double? pitch = 0,
 }) {
@@ -113,11 +115,11 @@ void main() {
       // 0,50 / cos(30°) = 0,58, below the floor.
       expect(sized(30, 0.50), GuidanceStatus.tooFar);
 
-      // The floor is 0,75 of the oval width, not 0,60. At 0,60 the patch the
-      // model sees was 69 px stretched 3,24x, so the frame is now tighter to
-      // keep the lesion detail real. The boundary is asserted on the front
-      // pose — a side pose with zero yaw is turnHead, not a distance problem —
-      // so the number cannot drift back without a test failing.
+      // The floor is 0,90 of the oval width: the face must fill the guide,
+      // because at 0,75 the user judged the face looked too far away in the
+      // photo. The boundary is asserted on the front pose — a side pose with
+      // zero yaw is turnHead, not a distance problem — so the number cannot
+      // drift back without a test failing.
       GuidanceStatus frontal(double widthRatio) => evaluateGuidance(
         faces: [
           FaceObservation(
@@ -132,8 +134,8 @@ void main() {
         luminance: 130,
         pose: CapturePose.front,
       );
-      expect(frontal(0.74), GuidanceStatus.tooFar);
-      expect(frontal(0.76), GuidanceStatus.ready);
+      expect(frontal(0.89), GuidanceStatus.tooFar);
+      expect(frontal(0.91), GuidanceStatus.ready);
 
       // The front photo rule is unchanged.
       expect(_eval([_face(yaw: 30)]), GuidanceStatus.notFrontal);

@@ -18,8 +18,8 @@
       "oily": 4.5
     },
     "skin_sigma": 0.9,
-    "T_fusion": 0.45,
-    "_catatan_T_fusion": "Akurasi fusi tipe kulit 83,6 persen, tetapi keyakinan yang tampil hanya 63-68 persen pada jawaban kuesioner yang konsisten, jadi aplikasi merendah sekitar 18 poin. Sweep pada probs_test_ResNet50 (n=133) dengan simulasi jawaban: T_fusion 0,60 memberi keyakinan 78,7 persen (selisih 4,4 poin), 0,42 memberi 84,1 persen. Dipakai 0,45 supaya keyakinan yang tampil berada di atas 70 persen dan mendekati akurasi 83,6 persen, bukan jauh di bawahnya. T_fusion terlalu kecil membuat keyakinan melampaui akurasi: 0,30 memberi 88,2 persen dengan ECE 0,162."
+    "T_fusion": 0.6,
+    "_catatan_T_fusion": "Dikembalikan ke 0,60. Catatan sebelumnya (yang memilih 0,45) salah secara matematis: temperature scaling membagi log-probabilitas dengan T, jadi menurunkan T justru MENAIKKAN keyakinan, bukan menurunkannya. Itu sebabnya catatan lama bisa menulis 0,42 memberi 84,1 persen sementara 0,60 memberi 78,7 persen, lalu tetap menyimpulkan 0,45 lebih baik; angka dan kesimpulannya bertentangan. Nilai 0,60 adalah yang terukur pada sweep probs_test_ResNet50 (n=133, simulasi jawaban kuesioner): keyakinan 78,7 persen terhadap akurasi fusi 83,6 persen, selisih 4,4 poin. Jangan diubah tanpa mengukur ulang di data uji: T lebih kecil menaikkan keyakinan melampaui akurasi (0,30 memberi 88,2 persen dengan ECE 0,162)."
   },
   "condition": {
     "default_model": "ResNet50Repaired",
@@ -201,6 +201,8 @@
     },
     "tile_rel": 0.15,
     "stride": 0.55,
+    "max_tiles_per_view": 0,
+    "_catatan_max_tiles": "0 = tidak dibatasi, memakai seluruh petak hasil pemindaian (perilaku sebelum optimasi kecepatan). Anggaran 24 petak sempat dicoba untuk memangkas waktu analisis, tetapi membuat model kondisi berhenti mendeteksi lesi: gating memakai rata-rata top-3 bukti visual, dan dengan hanya 24 petak yang tersisa setelah pemilihan berjarak, petak yang benar-benar berisi lesi sering tidak ikut terpilih sehingga top-3 berisi petak kulit bersih. Akibatnya kondisi tidak pernah lolos ambang walau lesinya ada. Jangan aktifkan kembali tanpa mengukur ulang deteksi per kelas: waktu analisis harus dikurangi lewat model yang lebih ringan, bukan lewat mengurangi petak yang dinilai.",
     "top_k": 3,
     "min_condition_p": 0.12,
     "max_conditions": 4,

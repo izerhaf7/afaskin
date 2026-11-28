@@ -220,6 +220,16 @@ abstract final class AppStrings {
   static const String photoReadError =
       'Foto tidak bisa dibaca. Coba foto lain.';
 
+  /// Foto terdaftar di galeri tetapi filenya sudah tidak ada di penyimpanan.
+  ///
+  /// Kejadian nyata: entri MediaStore tertinggal setelah file dihapus, sehingga
+  /// thumbnail masih muncul di "Recent" padahal URI-nya sudah mati. Pesan ini
+  /// membedakannya dari foto yang memang rusak, dan menyarankan tindakan yang
+  /// benar: pilih foto lain atau segarkan galeri.
+  static const String photoMissing =
+      'Foto ini tidak ada lagi di penyimpanan, meski masih tampil di galeri. '
+      'Pilih foto lain atau buka ulang galeri lalu coba lagi.';
+
   /// Shown when the storage permission the gallery needs was refused. Without
   /// this the app would just reopen the camera with no explanation.
   static const String galleryPermissionDenied =

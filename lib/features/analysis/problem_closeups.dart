@@ -135,6 +135,15 @@ class _ProblemCloseupsState extends State<ProblemCloseups> {
   void initState() {
     super.initState();
     unawaited(_decode());
+    // Foto samping juga harus didekode saat pertama kali.
+    //
+    // Sebelumnya _decodeSides hanya dipanggil dari didUpdateWidget ketika
+    // jumlah foto berubah. Pada pemakaian normal (hasil analisis dibuka dengan
+    // tiga foto sekaligus) jumlahnya tidak pernah berubah, jadi gambar samping
+    // tidak pernah ada. Akibatnya kartu sorotan untuk lesi di foto samping
+    // dilewati seluruhnya oleh _gambarUntuk, dan sorotan slide kedua/ketiga
+    // tampak tidak terhubung ke peta: kartunya memang tidak dibuat.
+    unawaited(_decodeSides());
   }
 
   @override
@@ -175,6 +184,7 @@ class _ProblemCloseupsState extends State<ProblemCloseups> {
 
   /// Dekode semua foto samping yang ada.
   Future<void> _decodeSides() async {
+    final hasil = <ui.Image>[];
     for (final b in widget.sidePhotos) {
       final ui.FrameInfo frame;
       try {
@@ -184,13 +194,24 @@ class _ProblemCloseupsState extends State<ProblemCloseups> {
         // Foto samping yang tidak bisa dibaca dilewati.
         continue;
       }
-      if (!mounted) {
-        frame.image.dispose();
-        return;
-      }
-      _sideImages.add(frame.image);
+      hasil.add(frame.image);
     }
-    if (mounted) setState(() {});
+    if (!mounted) {
+      for (final im in hasil) {
+        im.dispose();
+      }
+      return;
+    }
+    // Ganti sekaligus di akhir, bukan menambah sambil menunggu: pemanggilan
+    // ganda (initState lalu didUpdateWidget) dulu saling menyela, sehingga
+    // hanya sebagian foto samping yang tersimpan dan kartu sorotannya hilang.
+    for (final im in _sideImages) {
+      im.dispose();
+    }
+    _sideImages
+      ..clear()
+      ..addAll(hasil);
+    setState(() {});
   }
 
   @override

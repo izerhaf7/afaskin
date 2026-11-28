@@ -32,6 +32,10 @@ void main() {
       'glare_max': 1.0,
       'hair_l_rel': 0,
       'stride': 0.5,
+      // Test ini membandingkan geometri ROI dan isi patch dengan implementasi
+      // Python, jadi anggaran jumlah petak dimatikan: kalau tidak, jumlahnya
+      // berbeda dan test gagal karena alasan yang tidak diuji di sini.
+      'max_tiles_per_view': 0,
       'area_rel': {
         'forehead': 0.45,
         'left_cheek': 0.36,

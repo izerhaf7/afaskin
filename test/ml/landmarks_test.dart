@@ -82,7 +82,10 @@ void main() {
       points: pts,
       faces: 1,
       roiCfg: (cfg['roi'] as Map).cast<String, dynamic>(),
-      scanCfg: {...scan, 'feature_mask': masked},
+      // Anggaran petak dimatikan: test ini membandingkan pengaruh masker
+      // wajah, dan dengan anggaran aktif kedua jalur sama-sama dipotong ke
+      // jumlah yang sama sehingga perbandingannya tidak bermakna.
+      scanCfg: {...scan, 'feature_mask': masked, 'max_tiles_per_view': 0},
       inputSize: 224,
     );
     final plain = run(false), masked = run(true);

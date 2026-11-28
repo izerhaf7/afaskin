@@ -10,6 +10,7 @@ import 'package:afaskin/features/capture/capture_services.dart';
 import 'package:afaskin/features/capture/face_guidance.dart';
 import 'package:camera/camera.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:material_ui/material_ui.dart';
@@ -52,7 +53,21 @@ class LiveCameraView extends StatefulWidget {
 }
 
 class _LiveCameraViewState extends State<LiveCameraView>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  /// Ticker khusus cincin hitung mundur.
+  ///
+  /// Sebelumnya cincin digambar dari nilai yang hanya dihitung ulang saat build,
+  /// dan build hanya dipicu oleh hasil deteksi wajah (satu tiap 300 ms). Akibatnya
+  /// cincin maju dalam lompatan 300 ms — terlihat tersendat, bukan berputar.
+  /// Ticker ini memaksa satu frame per layar sehingga geraknya mulus, dan hanya
+  /// menyala selama hitungan berjalan supaya tidak ada frame terbuang saat
+  /// pengguna sedang mengatur posisi.
+  late final Ticker _holdTicker = createTicker((_) {
+    // Satu frame per layar. Nilai progres dibaca dari jam di build(); ticker
+    // hanya memastikan build() benar-benar dipanggil sesering layar.
+    if (mounted) setState(() {});
+  });
+
   CameraController? _controller;
   late CameraDescription _camera;
   late final FaceDetector _detector = FaceDetector(
@@ -199,19 +214,37 @@ class _LiveCameraViewState extends State<LiveCameraView>
     try {
       final status = await _evaluate(image);
       if (status != null && mounted) {
-        // Repaint whenever the countdown is running as well: the ring has to
-        // advance smoothly, but with nothing to show while adjusting there is
-        // no reason to rebuild on every frame.
-        final ready = status.isReady;
-        if (status != _status || (ready && !_capturing)) {
+        // Cincin hanya perlu frame rapat selama hitungan berjalan. Saat pengguna
+        // masih mengatur posisi, satu build setiap hasil deteksi sudah cukup.
+        if (status != _status) {
           setState(() => _status = status);
         }
+        // Urutannya penting: _maybeAutoCapture yang memulai tahanan, jadi
+        // ticker baru punya progres setelah itu. Dibalik, cincin mulai dari
+        // 30% pada deteksi berikutnya — persis lompatan yang ingin dihilangkan.
         _maybeAutoCapture(status);
+        _syncHoldTicker(status);
       }
     } on Object catch (e) {
       debugPrint('Face detection error: $e');
     } finally {
       _detecting = false;
+    }
+  }
+
+  /// Menyalakan ticker selama hitung mundur berjalan, mematikannya saat batal.
+  ///
+  /// Hitungan dianggap berjalan hanya bila kondisi siap dan sudah ada progres.
+  /// Wajah yang bergeser keluar dari bingkai mengosongkan progres, sehingga
+  /// cincin kembali ke nol dan ticker berhenti — tidak ada frame terbuang.
+  void _syncHoldTicker(GuidanceStatus status) {
+    final jalan = status.isReady && _hold.progress(DateTime.now()) > 0;
+    if (jalan && !_holdTicker.isActive) {
+      _holdTicker.start();
+    } else if (!jalan && _holdTicker.isActive) {
+      _holdTicker.stop();
+      // Cincin harus langsung hilang, bukan menunggu deteksi berikutnya.
+      if (mounted) setState(() {});
     }
   }
 
@@ -313,6 +346,9 @@ class _LiveCameraViewState extends State<LiveCameraView>
   Future<void> _capture() async {
     final c = _controller;
     if (c == null || _capturing || !_status.isReady) return;
+    // Aliran frame berhenti selama memotret, jadi tidak ada lagi yang memanggil
+    // _syncHoldTicker; tanpa baris ini ticker terus berputar tanpa guna.
+    _holdTicker.stop();
     setState(() => _capturing = true);
     try {
       // Some Android devices fail to take a picture while streaming.
@@ -334,6 +370,7 @@ class _LiveCameraViewState extends State<LiveCameraView>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _holdTicker.dispose();
     unawaited(_controller?.dispose());
     unawaited(_detector.close());
     super.dispose();
@@ -377,12 +414,6 @@ class _LiveCameraViewState extends State<LiveCameraView>
                                   _hold.progress(DateTime.now()) > 0,
                             ),
                           ),
-                          // Shot feedback sits on top of the preview instead of
-                          // replacing the screen. The previous version swapped
-                          // the whole page for a spinner, so the camera vanished
-                          // for a second and the layout jumped; a short fade of
-                          // the same preview reads as one continuous action.
-                          _CaptureOverlay(visible: _capturing),
                         ],
                       ),
                     ),
@@ -395,42 +426,6 @@ class _LiveCameraViewState extends State<LiveCameraView>
         // that closes during the countdown, so the shot is never a surprise,
         // and moving out of the guide cancels it.
       ],
-    );
-  }
-}
-
-/// Dims the preview and shows a small spinner while the shot is written.
-///
-/// Kept as an overlay so the camera feed stays visible underneath: the capture
-/// is short, and hiding the frame made it look like the screen had reset.
-class _CaptureOverlay extends StatelessWidget {
-  const _CaptureOverlay({required this.visible});
-
-  final bool visible;
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: AnimatedOpacity(
-        opacity: visible ? 1 : 0,
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOut,
-        child: ColoredBox(
-          color: AppColors.scrim,
-          child: Center(
-            child: Container(
-              width: 56,
-              height: 56,
-              decoration: const BoxDecoration(
-                color: AppColors.white,
-                shape: BoxShape.circle,
-              ),
-              padding: const EdgeInsets.all(14),
-              child: const CircularProgressIndicator(strokeWidth: 3),
-            ),
-          ),
-        ),
-      ),
     );
   }
 }

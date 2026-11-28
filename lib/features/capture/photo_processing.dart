@@ -7,12 +7,15 @@ import 'package:image/image.dart' as img;
 /// Photo limits. Analysis runs on the device, so the photo is kept large
 /// enough for skin detail (skin patches are ~15% of the face width).
 ///
-/// Measured with the practice frame: a face filling the guide minimally used to
-/// yield a patch of 69 px stretched 3,24x to the model's 224 px input. At 2048
-/// the same framing gives 111 px (2,03x) and a full-frame face gives 170 px
-/// (1,32x), so the detail is real rather than interpolated and the stored
-/// landmark coordinates keep sub-pixel accuracy.
-const int kMaxUploadSide = 2048;
+/// Nilai ini sempat dinaikkan ke 2048 dengan alasan resolusi, lalu dikembalikan.
+/// Alasannya terukur: hasil akhir yang masuk ke model selalu crop persegi yang
+/// dibatasi 1200 px di [cropPhoto], jadi untuk foto galeri 1600 dan 2048
+/// menghasilkan berkas yang sama persis. Untuk kamera, 2048 justru mengubah
+/// masukan (900x1600 menjadi 1080x1920) tanpa menambah detail yang dipakai
+/// model, dan pengguna melihat keyakinan tipe kulit turun. Batas 1600 adalah
+/// nilai yang sudah terbukti pada data uji, jadi jangan dinaikkan tanpa
+/// mengukur ulang keyakinan tipe kulit di perangkat.
+const int kMaxUploadSide = 1600;
 const int kJpegQuality = 92;
 
 class PhotoDecodeException implements Exception {
