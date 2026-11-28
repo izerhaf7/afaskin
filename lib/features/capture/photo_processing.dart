@@ -6,7 +6,13 @@ import 'package:image/image.dart' as img;
 
 /// Photo limits. Analysis runs on the device, so the photo is kept large
 /// enough for skin detail (skin patches are ~15% of the face width).
-const int kMaxUploadSide = 1600;
+///
+/// Measured with the practice frame: a face filling the guide minimally used to
+/// yield a patch of 69 px stretched 3,24x to the model's 224 px input. At 2048
+/// the same framing gives 111 px (2,03x) and a full-frame face gives 170 px
+/// (1,32x), so the detail is real rather than interpolated and the stored
+/// landmark coordinates keep sub-pixel accuracy.
+const int kMaxUploadSide = 2048;
 const int kJpegQuality = 92;
 
 class PhotoDecodeException implements Exception {

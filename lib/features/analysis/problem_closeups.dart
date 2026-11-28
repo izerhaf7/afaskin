@@ -244,18 +244,23 @@ class _ProblemCloseupsState extends State<ProblemCloseups> {
     for (final a in widget.areas) {
       final gambar = _gambarUntuk(a);
       if (gambar == null) continue;
-      final diView = [
-        for (final x in widget.areas)
-          if (x.viewIndex == a.viewIndex) x,
-      ];
       kartu.add(_CardSpec(
         area: a,
         image: gambar,
         crop: kotakSorotanArea(a, gambar.width.toDouble(), gambar.height.toDouble()),
-        urutan: diView.length > 1 ? diView.indexOf(a) + 1 : null,
-        urutanTotal: diView.length > 1 ? diView.length : null,
       ));
       if (kartu.length >= _maksKartu) break;
+    }
+    // Nomor urut dihitung setelah daftar lengkap, bukan per view.
+    //
+    // Sebelumnya nomornya memakai posisi di dalam view-nya sendiri, sehingga
+    // badge berbunyi "1/5" untuk kartu depan lalu "2/3" untuk kartu samping —
+    // dua deret yang tidak nyambung dan terbaca seperti data yang salah. Kini
+    // satu deret 1..N mengikuti urutan geser carousel.
+    if (kartu.length > 1) {
+      for (var i = 0; i < kartu.length; i++) {
+        kartu[i] = kartu[i].copyWith(urutan: i + 1, urutanTotal: kartu.length);
+      }
     }
     if (kartu.isEmpty) {
       return Text(AppStrings.closeupNoPhoto, style: text.bodySmall);
@@ -308,6 +313,14 @@ class _CardSpec {
 
   /// Jumlah kelompok pada view itu, untuk ditampilkan "2 dari 5".
   final int? urutanTotal;
+
+  _CardSpec copyWith({int? urutan, int? urutanTotal}) => _CardSpec(
+        area: area,
+        image: image,
+        crop: crop,
+        urutan: urutan ?? this.urutan,
+        urutanTotal: urutanTotal ?? this.urutanTotal,
+      );
 }
 
 class _CloseupCard extends StatelessWidget {

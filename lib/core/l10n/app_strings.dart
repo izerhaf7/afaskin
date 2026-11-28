@@ -232,6 +232,14 @@ abstract final class AppStrings {
   static const String holdCapturing = 'Tahan sebentar...';
   static const String holdCancelled = 'Dibatalkan, arahkan lagi';
 
+  /// Label halaman peta. View 0 adalah foto depan, 1 dan seterusnya samping.
+  static String viewLabel(int view) => switch (view) {
+    0 => 'Depan',
+    1 => 'Samping kiri',
+    2 => 'Samping kanan',
+    _ => 'Samping $view',
+  };
+
   /// Awalan pesan saat model gagal dijalankan; sebabnya ditambahkan di belakang.
   static const String errorLocalAnalysis =
       'Analisis gagal di perangkat, karena';

@@ -63,7 +63,7 @@ class GuidanceConfig {
     this.oval = const Rect.fromLTWH(0.18, 0.14, 0.64, 0.62),
     this.minLuminance = 70,
     this.maxLuminance = 215,
-    this.minFaceToOvalWidth = 0.60,
+    this.minFaceToOvalWidth = 0.75,
     this.maxFaceToOvalWidth = 1.15,
     this.maxCenterOffset = 0.20,
     this.maxAngle = 15,

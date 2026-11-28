@@ -110,8 +110,30 @@ void main() {
       // 0,70 frontal fill x cos(45°) = 0,49: previously tooFar, now ready.
       expect(sized(45, 0.70), GuidanceStatus.ready);
       // A genuinely distant face must still be rejected after the compensation:
-      // 0,50 / cos(30°) = 0,58, below the 0,60 floor.
+      // 0,50 / cos(30°) = 0,58, below the floor.
       expect(sized(30, 0.50), GuidanceStatus.tooFar);
+
+      // The floor is 0,75 of the oval width, not 0,60. At 0,60 the patch the
+      // model sees was 69 px stretched 3,24x, so the frame is now tighter to
+      // keep the lesion detail real. The boundary is asserted on the front
+      // pose — a side pose with zero yaw is turnHead, not a distance problem —
+      // so the number cannot drift back without a test failing.
+      GuidanceStatus frontal(double widthRatio) => evaluateGuidance(
+        faces: [
+          FaceObservation(
+            box: Rect.fromCenter(
+              center: const Offset(0.5, 0.5),
+              width: widthRatio * 0.64,
+              height: 0.62,
+            ),
+            yaw: 0,
+          ),
+        ],
+        luminance: 130,
+        pose: CapturePose.front,
+      );
+      expect(frontal(0.74), GuidanceStatus.tooFar);
+      expect(frontal(0.76), GuidanceStatus.ready);
 
       // The front photo rule is unchanged.
       expect(_eval([_face(yaw: 30)]), GuidanceStatus.notFrontal);

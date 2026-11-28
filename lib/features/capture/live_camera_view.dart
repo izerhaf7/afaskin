@@ -377,6 +377,12 @@ class _LiveCameraViewState extends State<LiveCameraView>
                                   _hold.progress(DateTime.now()) > 0,
                             ),
                           ),
+                          // Shot feedback sits on top of the preview instead of
+                          // replacing the screen. The previous version swapped
+                          // the whole page for a spinner, so the camera vanished
+                          // for a second and the layout jumped; a short fade of
+                          // the same preview reads as one continuous action.
+                          _CaptureOverlay(visible: _capturing),
                         ],
                       ),
                     ),
@@ -389,6 +395,42 @@ class _LiveCameraViewState extends State<LiveCameraView>
         // that closes during the countdown, so the shot is never a surprise,
         // and moving out of the guide cancels it.
       ],
+    );
+  }
+}
+
+/// Dims the preview and shows a small spinner while the shot is written.
+///
+/// Kept as an overlay so the camera feed stays visible underneath: the capture
+/// is short, and hiding the frame made it look like the screen had reset.
+class _CaptureOverlay extends StatelessWidget {
+  const _CaptureOverlay({required this.visible});
+
+  final bool visible;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOut,
+        child: ColoredBox(
+          color: AppColors.scrim,
+          child: Center(
+            child: Container(
+              width: 56,
+              height: 56,
+              decoration: const BoxDecoration(
+                color: AppColors.white,
+                shape: BoxShape.circle,
+              ),
+              padding: const EdgeInsets.all(14),
+              child: const CircularProgressIndicator(strokeWidth: 3),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

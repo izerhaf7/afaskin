@@ -77,6 +77,16 @@ class _ResultViewState extends State<ResultView> {
   /// bukan hanya kondisi yang sama.
   String? _selectedAreaId;
 
+  /// Halaman peta yang sedang dilihat (0 = foto depan, lalu tiap foto samping).
+  int _viewPage = 0;
+  final PageController _viewPager = PageController();
+
+  @override
+  void dispose() {
+    _viewPager.dispose();
+    super.dispose();
+  }
+
   /// Penanda bagian sorotan, dipakai untuk menggulir halaman ke sana saat
   /// sebuah kotak lesi ditekan.
   final GlobalKey _closeupKey = GlobalKey();
@@ -131,11 +141,27 @@ class _ResultViewState extends State<ResultView> {
     // Dihitung sekali di sini supaya peta dan sorotan memakai identitas yang
     // sama, sehingga ketukan pada kotak menunjuk kartu yang benar.
     final areas = buildLesionAreas(conditions);
-    final areasDepan = [
-      for (final a in areas)
-        if (a.viewIndex == 0) a,
-    ];
     final adaLesi = areas.isNotEmpty;
+
+    // Satu halaman peta per foto: depan, lalu tiap foto samping. View 0 selalu
+    // ada — peta punya mode skema bila fotonya belum termuat, dan lesi depan
+    // tidak boleh hilang hanya karena fotonya tidak tersedia. View tanpa lesi
+    // tetap ditampilkan bila fotonya ada, supaya pengguna melihat sisi itu
+    // sudah diperiksa dan bersih, bukan terlewat.
+    final viewPhotos = <int, Uint8List?>{
+      0: widget.photo,
+      for (final (i, jpeg) in widget.sidePhotos.indexed) i + 1: jpeg,
+    };
+    final viewYangAda = <int>{0, ...viewPhotos.keys, for (final a in areas) a.viewIndex}
+        .toList()
+      ..sort();
+    final areasPerView = <int, List<LesionArea>>{
+      for (final v in viewYangAda)
+        v: [
+          for (final a in areas)
+            if (a.viewIndex == v) a,
+        ],
+    };
 
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(
@@ -158,19 +184,61 @@ class _ResultViewState extends State<ResultView> {
         AfaCard(
           child: Column(
             children: [
-              Center(
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    maxWidth: widget.photo == null ? 240 : 300,
+              // Carousel: satu halaman per foto yang benar-benar ada. Sebelumnya
+              // hanya foto depan yang dipetakan, sehingga lesi di pipi samping
+              // terdeteksi model tetapi tidak pernah tampil di peta.
+              if (viewYangAda.length <= 1)
+                Center(
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      maxWidth: viewPhotos[0] == null ? 240 : 300,
+                    ),
+                    child: FaceMap(
+                      photo: viewPhotos[0],
+                      areas: areasPerView[0] ?? const [],
+                      selectedAreaId: _selectedAreaId,
+                      onTapArea: (a) => _selectArea(a, conditions),
+                    ),
                   ),
-                  child: FaceMap(
-                    photo: widget.photo,
-                    areas: areasDepan,
-                    selectedAreaId: _selectedAreaId,
-                    onTapArea: (a) => _selectArea(a, conditions),
+                )
+              else
+                SizedBox(
+                  height: 340,
+                  child: PageView(
+                    controller: _viewPager,
+                    onPageChanged: (i) => setState(() => _viewPage = i),
+                    children: [
+                      for (final v in viewYangAda)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xxs,
+                          ),
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 300),
+                              child: FaceMap(
+                                photo: viewPhotos[v],
+                                areas: areasPerView[v] ?? const [],
+                                selectedAreaId: _selectedAreaId,
+                                onTapArea: (a) => _selectArea(a, conditions),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
-              ),
+              if (viewYangAda.length > 1) ...[
+                const SizedBox(height: AppSpacing.xs),
+                ViewDots(
+                  count: viewYangAda.length,
+                  index: _viewPage,
+                  labels: [
+                    for (final v in viewYangAda)
+                      AppStrings.viewLabel(v),
+                  ],
+                ),
+              ],
               const SizedBox(height: AppSpacing.sm),
               // Legenda warna gumpalan; label kondisi singkat agar tidak
               // menabrak gumpalan di atasnya.
@@ -186,11 +254,17 @@ class _ResultViewState extends State<ResultView> {
                           AppColors.conditionColor(c.label.name),
                       selected: _selected == c.label,
                       // Jumlah kotak yang benar-benar tergambar untuk warna
-                      // ini, bukan jumlah spot mentah. Sebelumnya chip memakai
-                      // `c.spots.length` sementara peta memakai `areas` yang
-                      // sudah digabung, sehingga chip menulis "4" padahal peta
-                      // menggambar 2 kotak.
-                      count: areasDepan.where((a) => a.label == c.label).length,
+                      // ini di halaman yang sedang dilihat, bukan jumlah spot
+                      // mentah. Sebelumnya chip memakai `c.spots.length`
+                      // sementara peta memakai `areas` yang sudah digabung,
+                      // sehingga chip menulis "4" padahal peta menggambar 2.
+                      count: (areasPerView[viewYangAda.isEmpty
+                                  ? 0
+                                  : viewYangAda[_viewPage.clamp(
+                                      0, viewYangAda.length - 1)]]
+                              ?? const <LesionArea>[])
+                          .where((a) => a.label == c.label)
+                          .length,
                     ),
                 ],
               ),
@@ -461,6 +535,50 @@ class ProbabilityBar extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Penanda halaman peta: titik + label view yang sedang dilihat.
+///
+/// Tanpa ini pengguna tidak tahu ada halaman lain, karena peta memenuhi kartu
+/// dan tidak ada tepi halaman berikutnya yang terlihat.
+class ViewDots extends StatelessWidget {
+  const ViewDots({
+    super.key,
+    required this.count,
+    required this.index,
+    required this.labels,
+  });
+
+  final int count;
+  final int index;
+  final List<String> labels;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        for (var i = 0; i < count; i++) ...[
+          if (i > 0) const SizedBox(width: AppSpacing.xxs),
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            width: i == index ? 18 : 6,
+            height: 6,
+            decoration: BoxDecoration(
+              color: i == index ? AppColors.ink : AppColors.outline,
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+        ],
+        const SizedBox(width: AppSpacing.xs),
+        Text(
+          labels.isEmpty ? '' : labels[index.clamp(0, labels.length - 1)],
+          style: text.labelSmall,
+        ),
+      ],
     );
   }
 }

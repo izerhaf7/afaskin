@@ -6,9 +6,10 @@ import 'package:image/image.dart' as img;
 
 void main() {
   test('resizes, applies orientation, strips EXIF, JPEG output', () {
-    // 2000x1500 landscape pixels with EXIF orientation 6 (rotate 90 CW) and
-    // a GPS tag, like a phone photo taken in portrait.
-    final src = img.Image(width: 2000, height: 1500)
+    // 3000x2250 landscape pixels with EXIF orientation 6 (rotate 90 CW) and
+    // a GPS tag, like a phone photo taken in portrait. Larger than the cap, so
+    // the resize branch is actually exercised.
+    final src = img.Image(width: 3000, height: 2250)
       ..exif.imageIfd.orientation = 6
       ..exif.gpsIfd['GPSLatitudeRef'] = img.IfdValueAscii('S');
     img.fill(src, color: img.ColorRgb8(200, 150, 120));
@@ -18,9 +19,11 @@ void main() {
     final out = preparePhotoForUpload(input);
     final decoded = img.decodeJpg(out)!;
 
-    // Portrait after orientation is applied; longest side capped at 1600.
-    expect(decoded.height, 1600);
-    expect(decoded.width, 1200);
+    // Portrait after orientation is applied; longest side capped at the
+    // configured limit. The cap is asserted through the constant so raising it
+    // for resolution (1600 -> 2048) cannot silently leave this test behind.
+    expect(decoded.height, kMaxUploadSide);
+    expect(decoded.width, kMaxUploadSide * 3 ~/ 4);
     // No metadata left.
     expect(decoded.exif.gpsIfd.isEmpty, isTrue);
     expect(decoded.exif.imageIfd.orientation, anyOf(isNull, 1));
