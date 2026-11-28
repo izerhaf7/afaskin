@@ -57,6 +57,12 @@ void main() {
       expect(_eval([_face(dx: 0.15)]), GuidanceStatus.offCenter);
       expect(_eval([_face(dy: -0.15)]), GuidanceStatus.offCenter);
       expect(_eval([_face(dx: 0.03)]), GuidanceStatus.ready);
+      // Auto-capture fires without the user pressing anything, so a face that
+      // is clearly off the guide must not be photographed. The offset is
+      // measured in oval radii: dx 0,06 / (0,64/2) = 0,19 passes, 0,09 = 0,28
+      // does not.
+      expect(_eval([_face(dx: 0.09)]), GuidanceStatus.offCenter);
+      expect(_eval([_face(dx: 0.06)]), GuidanceStatus.ready);
     });
 
     test('head angle within +-15 degrees', () {
@@ -83,6 +89,30 @@ void main() {
       expect(side(-30, avoid: 1), GuidanceStatus.ready);
       // No yaw from the detector: leave it to the server.
       expect(side(null), GuidanceStatus.ready);
+
+      // A turned head projects a narrower box. At 45 degrees the width is ~0,71
+      // of frontal, which used to trip "too far" and made side photos
+      // impossible to capture. The check now normalises by cos(yaw).
+      GuidanceStatus sized(double yaw, double widthRatio) => evaluateGuidance(
+        faces: [
+          FaceObservation(
+            box: Rect.fromCenter(
+              center: const Offset(0.5, 0.5),
+              width: widthRatio * 0.64,
+              height: 0.62,
+            ),
+            yaw: yaw,
+          ),
+        ],
+        luminance: 130,
+        pose: CapturePose.side,
+      );
+      // 0,70 frontal fill x cos(45°) = 0,49: previously tooFar, now ready.
+      expect(sized(45, 0.70), GuidanceStatus.ready);
+      // A genuinely distant face must still be rejected after the compensation:
+      // 0,50 / cos(30°) = 0,58, below the 0,60 floor.
+      expect(sized(30, 0.50), GuidanceStatus.tooFar);
+
       // The front photo rule is unchanged.
       expect(_eval([_face(yaw: 30)]), GuidanceStatus.notFrontal);
     });

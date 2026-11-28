@@ -2,7 +2,6 @@ import 'dart:math' as math;
 import 'dart:ui' show Offset, Rect;
 
 import 'package:afaskin/core/l10n/app_strings.dart';
-
 /// What the live guidance tells the user. Ordered by priority: the first
 /// failing check wins, so the user fixes one thing at a time.
 enum GuidanceStatus {
@@ -66,7 +65,7 @@ class GuidanceConfig {
     this.maxLuminance = 215,
     this.minFaceToOvalWidth = 0.60,
     this.maxFaceToOvalWidth = 1.15,
-    this.maxCenterOffset = 0.30,
+    this.maxCenterOffset = 0.20,
     this.maxAngle = 15,
     this.minSideAngle = 20,
     this.maxSideAngle = 50,
@@ -123,8 +122,32 @@ GuidanceStatus evaluateGuidance({
 
   final face = faces.single;
   final oval = config.oval;
+  final yaw = face.yaw ?? 0;
+  final pitch = face.pitch ?? 0;
 
-  final widthRatio = face.box.width / oval.width;
+  // For a side photo the turn is checked first. Otherwise a head turned too far
+  // gets reported as "too close" (its box narrows, and the compensation below
+  // widens it again), while the actionable advice is "turn a little less".
+  if (pose == CapturePose.side && face.yaw != null) {
+    if (avoidYawSign != null && yaw.sign == avoidYawSign.sign) {
+      return GuidanceStatus.turnOtherSide;
+    }
+    if (yaw.abs() < config.minSideAngle) return GuidanceStatus.turnHead;
+    if (yaw.abs() > config.maxSideAngle) return GuidanceStatus.turnLess;
+    if (pitch.abs() > config.maxAngle) return GuidanceStatus.notFrontal;
+  }
+
+  // Kotak wajah yang menoleh jadi lebih sempit: pada 45° lebarnya tinggal ~0,71
+  // dari frontal. Tanpa kompensasi, pemeriksaan "terlalu jauh" menyala pada
+  // wajah yang sebenarnya sudah dekat, sehingga foto samping tidak pernah
+  // mencapai status siap dan tidak pernah ikut dianalisis. Lebarnya dibagi
+  // cos(yaw) supaya yang dibandingkan adalah lebar frontal setaranya.
+  var widthRatio = face.box.width / oval.width;
+  if (pose == CapturePose.side && face.yaw != null) {
+    final rad = yaw.abs().clamp(0.0, config.maxSideAngle) * math.pi / 180;
+    final cos = math.cos(rad);
+    if (cos > 0.5) widthRatio /= cos;
+  }
   if (widthRatio < config.minFaceToOvalWidth) return GuidanceStatus.tooFar;
   if (widthRatio > config.maxFaceToOvalWidth) return GuidanceStatus.tooClose;
 
@@ -139,8 +162,6 @@ GuidanceStatus evaluateGuidance({
       : config.maxCenterOffset;
   if (offset > maxOffset) return GuidanceStatus.offCenter;
 
-  final yaw = face.yaw ?? 0;
-  final pitch = face.pitch ?? 0;
   if (pose == CapturePose.side) {
     // No yaw reported: cannot verify the turn, let the server decide.
     if (face.yaw == null) return GuidanceStatus.ready;

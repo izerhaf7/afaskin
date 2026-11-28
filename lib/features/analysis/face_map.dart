@@ -268,51 +268,18 @@ class _PhotoFaceMapState extends State<_PhotoFaceMap> {
 
   /// Pangkas: seluruh kotak lesi + margin, dijaga agar tetap di dalam foto.
   ///
-  /// Ada batas bawah ukuran potongan. Tanpa itu, dua lesi yang berdekatan
-  /// membuat `side` hanya sepersepuluh lebar foto, sehingga peta hasil tampak
-  /// sangat diperbesar dan wajahnya terpotong — pengguna membaca ini sebagai
-  /// "hasilnya kecrop". Dengan batas 0,62 lebar foto, konteks wajah tetap
-  /// terlihat sementara lesi masih terbaca.
-  Rect _crop(ui.Image im) {
-    if (widget.areas.isEmpty) {
-      // Tanpa lesi, tunjukkan wajah seperti saat memotret.
-      return const Rect.fromLTWH(0.0, 0.05, 1.0, 0.9);
-    }
-    var l = widget.areas.first.bounds.left;
-    var t = widget.areas.first.bounds.top;
-    var r = widget.areas.first.bounds.right;
-    var b = widget.areas.first.bounds.bottom;
-    for (final a in widget.areas.skip(1)) {
-      l = math.min(l, a.bounds.left);
-      t = math.min(t, a.bounds.top);
-      r = math.max(r, a.bounds.right);
-      b = math.max(b, a.bounds.bottom);
-    }
-    // Lebarkan supaya konteks di sekitar lesi ikut terlihat.
-    final mx = (r - l) * 0.35;
-    final my = (b - t) * 0.35;
-    final wPx = (r - l + 2 * mx) * im.width;
-    final hPx = (b - t + 2 * my) * im.height;
-    final side = math.max(wPx, hPx);
-    final cx = (l + r) / 2 * im.width;
-    final cy = (t + b) / 2 * im.height;
-
-    // Sisi minimum: 62% lebar foto (atau seluruh tinggi bila fotonya pendek),
-    // supaya peta tidak menjadi potongan zoom ekstrem di sekitar satu lesi.
-    final minSide = math.min(im.width * 0.62, im.height * 0.9);
-    final s = math.max(side, minSide);
-
-    final left = (cx - s / 2).clamp(0, math.max(0, im.width - s)).toDouble();
-    final top = (cy - s / 2).clamp(0, math.max(0, im.height - s)).toDouble();
-    final right = math.min(left + s, im.width.toDouble());
-    final bottom = math.min(top + s, im.height.toDouble());
-    return Rect.fromLTRB(
-      left / im.width,
-      top / im.height,
-      right / im.width,
-      bottom / im.height,
-    );
-  }
+  /// Kotak sumber yang ditampilkan di peta.
+  ///
+  /// Peta ini menjawab "di mana lesinya di wajahku", bukan "seberapa dekat
+  /// lesinya". Karena itu bingkainya selalu seluruh wajah: sebelumnya potongan
+  /// dihitung dari sebaran lesi, sehingga satu lesi di dagu membuat peta
+  /// ter-zoom ke dagu saja dan pengguna membaca hasilnya sebagai "fotoku
+  /// kecrop". Zoom ke lesi sudah ada di kartu sorotan di bawah peta, jadi peta
+  /// tidak perlu mengulanginya.
+  ///
+  /// Lesi yang posisinya di luar potongan tetap digambar; [PhotoPainter]
+  /// memotongnya di tepi, bukan menghilangkannya.
+  Rect _crop(ui.Image im) => const Rect.fromLTWH(0.0, 0.0, 1.0, 1.0);
 
   @override
   Widget build(BuildContext context) {

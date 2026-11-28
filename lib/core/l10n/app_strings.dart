@@ -226,6 +226,12 @@ abstract final class AppStrings {
       'Aplikasi butuh izin membaca galeri untuk memilih foto. '
       'Buka Pengaturan lalu izinkan akses penyimpanan.';
 
+  /// Auto-capture feedback. The shutter fires by itself once the face has been
+  /// steady and centred for a moment, so the user needs to see the countdown
+  /// and be able to cancel it by moving.
+  static const String holdCapturing = 'Tahan sebentar...';
+  static const String holdCancelled = 'Dibatalkan, arahkan lagi';
+
   /// Awalan pesan saat model gagal dijalankan; sebabnya ditambahkan di belakang.
   static const String errorLocalAnalysis =
       'Analisis gagal di perangkat, karena';

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:afaskin/core/l10n/app_strings.dart';
 import 'package:afaskin/core/theme/app_colors.dart';
@@ -79,10 +80,6 @@ class _LiveCameraViewState extends State<LiveCameraView>
   /// Aturan tahan-sebelum-potret; satu detik kondisi siap.
   final CaptureHold _hold = CaptureHold();
 
-  /// Bila pengguna menekan tombol rana sendiri, tangkap otomatis berhenti
-  /// untuk sesi ini supaya tidak memotret dua kali.
-  bool _autoOff = false;
-
   @override
   void initState() {
     super.initState();
@@ -103,7 +100,6 @@ class _LiveCameraViewState extends State<LiveCameraView>
       // Foto berikutnya butuh hitungan tahan sendiri; penanda lama akan
       // membuatnya terpicu seketika sebelum wajah sempat stabil.
       _hold.reset();
-      _autoOff = false;
       if (widget.active) unawaited(_startStream());
     }
   }
@@ -203,7 +199,13 @@ class _LiveCameraViewState extends State<LiveCameraView>
     try {
       final status = await _evaluate(image);
       if (status != null && mounted) {
-        if (status != _status) setState(() => _status = status);
+        // Repaint whenever the countdown is running as well: the ring has to
+        // advance smoothly, but with nothing to show while adjusting there is
+        // no reason to rebuild on every frame.
+        final ready = status.isReady;
+        if (status != _status || (ready && !_capturing)) {
+          setState(() => _status = status);
+        }
         _maybeAutoCapture(status);
       }
     } on Object catch (e) {
@@ -220,12 +222,12 @@ class _LiveCameraViewState extends State<LiveCameraView>
   /// mengosongkan penanda tahan, sehingga wajah yang lewat sekilas atau
   /// goyang tidak memicu foto.
   void _maybeAutoCapture(GuidanceStatus status) {
-    if (_autoOff || _capturing) {
+    if (_capturing) {
       _hold.reset();
       return;
     }
     if (_hold.shouldCapture(status, DateTime.now())) {
-      unawaited(_capture(auto: true));
+      unawaited(_capture());
     }
   }
 
@@ -308,12 +310,9 @@ class _LiveCameraViewState extends State<LiveCameraView>
     return InputImageRotationValue.fromRawValue(sensor % 360);
   }
 
-  Future<void> _capture({bool auto = false}) async {
+  Future<void> _capture() async {
     final c = _controller;
     if (c == null || _capturing || !_status.isReady) return;
-    // Rana ditekan sendiri: matikan tangkap otomatis untuk sesi ini supaya
-    // satu foto tidak terambil dua kali.
-    if (!auto) _autoOff = true;
     setState(() => _capturing = true);
     try {
       // Some Android devices fail to take a picture while streaming.
@@ -363,13 +362,20 @@ class _LiveCameraViewState extends State<LiveCameraView>
                             painter: GuideOvalPainter(
                               oval: widget.config.oval,
                               ready: ready,
+                              hold: _capturing
+                                  ? 0
+                                  : _hold.progress(DateTime.now()),
                             ),
                           ),
                           Positioned(
                             left: AppSpacing.md,
                             right: AppSpacing.md,
                             top: AppSpacing.md,
-                            child: GuidanceBanner(status: _status),
+                            child: GuidanceBanner(
+                              status: _status,
+                              holding: !_capturing &&
+                                  _hold.progress(DateTime.now()) > 0,
+                            ),
                           ),
                         ],
                       ),
@@ -378,11 +384,10 @@ class _LiveCameraViewState extends State<LiveCameraView>
           ),
         ),
         const SizedBox(height: AppSpacing.md),
-        ShutterButton(
-          enabled: ready && !_capturing,
-          busy: _capturing,
-          onPressed: () => unawaited(_capture()),
-        ),
+        // No shutter button: the photo is taken by itself once the face has
+        // been centred and steady for the hold duration. The oval shows a ring
+        // that closes during the countdown, so the shot is never a surprise,
+        // and moving out of the guide cancels it.
       ],
     );
   }
@@ -391,9 +396,18 @@ class _LiveCameraViewState extends State<LiveCameraView>
 /// Status pill on top of the preview. A live region, so screen readers
 /// announce each new instruction.
 class GuidanceBanner extends StatelessWidget {
-  const GuidanceBanner({required this.status, super.key});
+  const GuidanceBanner({
+    required this.status,
+    super.key,
+    this.holding = false,
+  });
 
   final GuidanceStatus status;
+
+  /// True while the auto-capture countdown is running: the face is already
+  /// ready and the shot fires shortly, so the copy switches from an
+  /// instruction to a warning not to move.
+  final bool holding;
 
   @override
   Widget build(BuildContext context) {
@@ -425,7 +439,7 @@ class GuidanceBanner extends StatelessWidget {
             const SizedBox(width: AppSpacing.xs),
             Flexible(
               child: Text(
-                status.message,
+                holding ? AppStrings.holdCapturing : status.message,
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
                   color: ready ? AppColors.positive : AppColors.ink,
@@ -442,10 +456,19 @@ class GuidanceBanner extends StatelessWidget {
 /// Dims everything outside the oval and strokes the oval (sage while
 /// adjusting, positive when ready).
 class GuideOvalPainter extends CustomPainter {
-  GuideOvalPainter({required this.oval, required this.ready});
+  GuideOvalPainter({
+    required this.oval,
+    required this.ready,
+    this.hold = 0,
+  });
 
   final Rect oval;
   final bool ready;
+
+  /// Auto-capture countdown, 0..1. Drawn as a ring that closes around the
+  /// guide so the user can see the shutter is about to fire and can still move
+  /// away to cancel it.
+  final double hold;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -468,11 +491,25 @@ class GuideOvalPainter extends CustomPainter {
           ..strokeWidth = 4
           ..color = ready ? AppColors.positive : AppColors.sage,
       );
+    if (hold > 0) {
+      // Start at 12 o'clock and sweep clockwise, like a shutter countdown.
+      canvas.drawArc(
+        r.deflate(6),
+        -math.pi / 2,
+        2 * math.pi * hold.clamp(0.0, 1.0),
+        false,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 8
+          ..strokeCap = StrokeCap.round
+          ..color = AppColors.positive,
+      );
+    }
   }
 
   @override
   bool shouldRepaint(GuideOvalPainter old) =>
-      old.ready != ready || old.oval != oval;
+      old.ready != ready || old.oval != oval || old.hold != hold;
 }
 
 /// Round shutter: ink fill with a white ring; outline when disabled.
