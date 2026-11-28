@@ -63,12 +63,23 @@ class GuidanceConfig {
     this.oval = const Rect.fromLTWH(0.18, 0.14, 0.64, 0.62),
     this.minLuminance = 70,
     this.maxLuminance = 215,
-    // 0,90: wajah harus hampir memenuhi oval. Nilai 0,75 sempat dipakai dan
-    // hasilnya wajah terlihat jauh — pengguna menilai wajahnya kecil di foto.
-    // Batas atas tetap 1,15 supaya wajah yang sedikit lebih besar dari oval
-    // (mis. dagu di tepi) masih diterima, bukan ditolak.
-    this.minFaceToOvalWidth = 0.90,
-    this.maxFaceToOvalWidth = 1.15,
+    // 0,80: wajah boleh sedikit lebih kecil dari oval.
+    //
+    // Riwayatnya penting. 0,60 membuat wajah terlalu kecil di foto. Dinaikkan
+    // ke 0,75 lalu 0,90, dan 0,90 justru membuat sistem terus menyuruh
+    // mendekat walau wajah sudah di oval: diukur dengan geometri oval yang
+    // sebenarnya (691x893 px pada pratinjau 3:4), wajah dengan dagu-dahi pas
+    // menyentuh tinggi oval menghasilkan rasio 0,92-0,99 — hanya 2-9% di atas
+    // ambang, sehingga wajah yang sedikit menjauh langsung ditolak.
+    //
+    // 0,80 memberi ruang gerak tanpa kembali ke wajah kecil: pada isian ini
+    // wajah masih mengisi 51% lebar pratinjau, dan petak yang dikirim ke model
+    // tetap ~83 px (perbesaran 2,7x ke 224), tidak jauh dari sebelumnya.
+    this.minFaceToOvalWidth = 0.80,
+    // 1,40: wajah yang lebih besar dari oval tetap diterima. 1,15 terlalu ketat
+    // untuk pengguna yang refleks mendekatkan wajah begitu panduan menyala;
+    // menolaknya sebagai "terlalu dekat" hanya menambah bolak-balik.
+    this.maxFaceToOvalWidth = 1.40,
     this.maxCenterOffset = 0.20,
     this.maxAngle = 15,
     this.minSideAngle = 20,

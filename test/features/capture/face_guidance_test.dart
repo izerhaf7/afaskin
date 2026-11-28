@@ -52,7 +52,8 @@ void main() {
 
     test('distance', () {
       expect(_eval([_face(scale: 0.4)]), GuidanceStatus.tooFar);
-      expect(_eval([_face(scale: 1.4)]), GuidanceStatus.tooClose);
+      // Batas atas sekarang 1,40; 1,5 jelas di atasnya.
+      expect(_eval([_face(scale: 1.5)]), GuidanceStatus.tooClose);
     });
 
     test('position inside the oval', () {
@@ -134,8 +135,13 @@ void main() {
         luminance: 130,
         pose: CapturePose.front,
       );
-      expect(frontal(0.89), GuidanceStatus.tooFar);
-      expect(frontal(0.91), GuidanceStatus.ready);
+      expect(frontal(0.79), GuidanceStatus.tooFar);
+      expect(frontal(0.81), GuidanceStatus.ready);
+      // Wajah yang pas di oval menghasilkan rasio 0,92-0,99 dan harus lolos.
+      expect(frontal(0.95), GuidanceStatus.ready);
+      // Sedikit lebih besar dari oval juga diterima, bukan "terlalu dekat".
+      expect(frontal(1.30), GuidanceStatus.ready);
+      expect(frontal(1.45), GuidanceStatus.tooClose);
 
       // The front photo rule is unchanged.
       expect(_eval([_face(yaw: 30)]), GuidanceStatus.notFrontal);

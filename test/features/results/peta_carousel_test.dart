@@ -170,7 +170,6 @@ void main() {
       samping: [await _fotoPersegi(), await _fotoPersegi()],
     );
     final carousel = tester.getSize(find.byType(FaceMap));
-
     expect(carousel, tunggal,
         reason: 'carousel tidak boleh mengubah ukuran peta');
     // Peta harus PERSEGI. Versi yang memaksa tinggi = lebar membuat peta

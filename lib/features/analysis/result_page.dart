@@ -241,15 +241,14 @@ class _ResultViewState extends State<ResultView> {
                         : maxW;
                     // Persegi, dan ukurannya sama dengan peta satu foto.
                     //
-                    // Tinggi harus ditetapkan pada KOTAK LUAR, karena PageView
-                    // menuntut tinggi terbatas. Kalau FaceMap diberi kotak
-                    // persegi, AspectRatio di dalamnya menyusut mengikuti tinggi
-                    // itu — percobaan sebelumnya memberi tinggi = lebar sehingga
-                    // peta menyusut dari 300x400 menjadi 225x300. Jadi tingginya
-                    // memakai 4/3 lebar (tinggi peta 3:4 yang lama), sementara
-                    // FaceMap sendiri digambar persegi dan ditengahkan.
+                    // Foto analisis selalu hasil crop persegi, jadi peta yang
+                    // tergambar juga persegi (lebar = tinggi = w). Kotak luar
+                    // dibuat persegi juga: sebelumnya diberi 4/3 lebar untuk
+                    // mengakomodasi peta 3:4, dan sisa 100 px di bawah foto
+                    // membuat peta terlihat lebih kecil daripada di mode satu
+                    // foto, meski ukurannya sama.
                     return SizedBox(
-                      height: w * 4 / 3,
+                      height: w,
                       child: PageView(
                         controller: _viewPager,
                         onPageChanged: (i) => setState(() => _viewPage = i),
