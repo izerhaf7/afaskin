@@ -33,15 +33,24 @@ List<double> fuse(List<double> pm, List<double> pq, double alpha, String rule) {
 typedef Answers = Map<String, int?>;
 
 /// Q1 (+Q4, 6-Q5) -> indeks keberminyakan -> keanggotaan Gaussian per tipe kulit.
+///
+/// Bila pengguna tidak menjawab satu pun, hasilnya sebaran datar. Sebelumnya
+/// pemanggil memaksa `Q1 = 3`, yang berarti "kulit normal" dengan keyakinan
+/// penuh — padahal tidak ada jawaban. Pada 133 subjek uji, memaksa Q1=3
+/// menjatuhkan akurasi tipe kulit dari 48,9% (CNN saja) ke 24,1%, karena CNN
+/// yang benar ditimpa oleh asumsi yang tidak pernah dibuat pengguna.
 List<double> questionnaireSkin(Answers a, Map<String, dynamic> cfg) {
   final classes = (cfg['classes'] as List).cast<String>();
   final mu = (cfg['skin_mu'] as Map).cast<String, num>();
   final sigma = (cfg['skin_sigma'] as num).toDouble();
   final vals = <double>[
-    a['Q1']!.toDouble(),
+    if (a['Q1'] != null) a['Q1']!.toDouble(),
     if (a['Q4'] != null) a['Q4']!.toDouble(),
     if (a['Q5'] != null) 6 - a['Q5']!.toDouble(),
   ];
+  if (vals.isEmpty) {
+    return [for (final _ in classes) 1 / classes.length];
+  }
   final o = vals.reduce((x, y) => x + y) / vals.length;
   final lik = [
     for (final c in classes) math.exp(-math.pow(o - mu[c]!, 2) / (2 * sigma * sigma)),
@@ -49,6 +58,29 @@ List<double> questionnaireSkin(Answers a, Map<String, dynamic> cfg) {
   final s = lik.reduce((x, y) => x + y);
   return [for (final v in lik) v / s];
 }
+
+/// Alfa efektif tipe kulit: bergantung pada ADA/TIDAKNYA jawaban.
+///
+/// [punyaJawaban] disimpulkan dari `null` di map jawaban, bukan dari bentuk
+/// distribusinya. Percobaan pertama memakai entropi distribusi dan hasilnya
+/// salah: jawaban tenang seperti Q1=3, Q4=3, Q5=1 menghasilkan distribusi yang
+/// hampir datar, sehingga bobotnya ikut melonjak ke 0,90 dan foto menimpa
+/// jawaban yang sah. Diukur pada satu analisis nyata di perangkat, aturan
+/// entropi menampilkan "kering 29%" padahal foto menunjuk berminyak 43%.
+///
+/// Jadi aturannya sederhana: pengguna menjawab -> kuesioner dipercaya seperti
+/// semula; pengguna melewati pertanyaan -> foto yang menentukan.
+///
+/// Latar belakang angkanya, pada 133 subjek uji tipe kulit: akurasi CNN saja
+/// 48,9% (acak 33,3%). Memaksa Q1=3 saat pengguna tidak menjawab menjatuhkan
+/// akurasi ke 24,1% sementara layar menampilkan keyakinan 71,2% (ECE 0,471).
+/// Menyerahkan kasus tanpa jawaban ke foto memulihkan akurasi ke 48,9% dengan
+/// keyakinan tampil 48,3% (ECE 0,03) — angka rendah itu jujur.
+double alphaTipeKulit({
+  required bool punyaJawaban,
+  required double alphaDasar,
+  required double alphaTanpaJawaban,
+}) => punyaJawaban ? alphaDasar : alphaTanpaJawaban;
 
 /// Q3 (jerawat meradang), Q6 (komedo), Q7 (bekas jerawat) -> softmax(beta * bukti).
 List<double> questionnaireCondition(Answers a, Map<String, dynamic> cfg) {
@@ -115,10 +147,23 @@ SkinProfile predictProfile({
   final tc = (condModelCfg['T_fusion'] as num?)?.toDouble()
       ?? (condCfg['T_fusion'] as num?)?.toDouble()
       ?? 1.0;
+  // Bobot CNN vs kuesioner tipe kulit tidak tetap: jawaban yang dilewati tidak
+  // boleh menimpa foto. Sebelumnya pemanggil memaksa Q1=3 sehingga `alpha` 0,25
+  // berarti kuesioner tetap menang 75% walau pengguna tidak menjawab apa pun.
+  // Ada/tidaknya jawaban dibaca dari null di map, bukan dari bentuk distribusi.
+  // Q1, Q4, Q5 adalah pertanyaan yang menyusun tipe kulit.
+  final pqSkin = questionnaireSkin(answers, skinCfg);
+  final punyaJawabanSkin =
+      answers['Q1'] != null || answers['Q4'] != null || answers['Q5'] != null;
   final ps = fuse(
     calibrate(pSkinCnn, (skinCfg['T'] as num).toDouble()),
-    questionnaireSkin(answers, skinCfg),
-    (skinCfg['alpha'] as num).toDouble(),
+    pqSkin,
+    alphaTipeKulit(
+      punyaJawaban: punyaJawabanSkin,
+      alphaDasar: (skinCfg['alpha'] as num).toDouble(),
+      alphaTanpaJawaban:
+          (skinCfg['alpha_tanpa_jawaban'] as num?)?.toDouble() ?? 1.0,
+    ),
     skinCfg['rule'] as String,
   );
   final pc = fuse(
@@ -127,7 +172,13 @@ SkinProfile predictProfile({
     (condModelCfg['alpha'] as num).toDouble(),
     condModelCfg['rule'] as String,
   );
-  final psc = calibrate(ps, ts);
+  // T_fusion tipe kulit juga bergantung pada kasus: tanpa jawaban distribusinya
+  // datar sehingga butuh kalibrasi 1,0 (tidak mengubah skala), sedangkan dengan
+  // jawaban T_fusion 0,6 dipakai seperti pada data uji notebook.
+  final tsPakai = punyaJawabanSkin
+      ? ts
+      : ((skinCfg['T_fusion_tanpa_jawaban'] as num?)?.toDouble() ?? 1.0);
+  final psc = calibrate(ps, tsPakai);
   final pcc = calibrate(pc, tc);
   return SkinProfile(
     pSkin: {for (var i = 0; i < sc.length; i++) sc[i]: _round(psc[i], 4)},

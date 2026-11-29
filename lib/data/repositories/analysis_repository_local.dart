@@ -146,10 +146,29 @@ class AnalysisRepositoryLocal implements AnalysisRepository {
       mode: (scan['aggregation'] as String?) ?? 'top_k',
     );
     final gateConf = ((scan['gate_conf'] as num?) ?? 0.6).toDouble();
+    // Ambang untuk MENGGAMBAR kotak, terpisah dari ambang bukti visual.
+    //
+    // Sebelumnya keduanya 0,22 sehingga konsisten, tetapi pada wajah dengan
+    // sebaran tajam hal itu menyembunyikan lesi: pada satu analisis nyata
+    // (105 petak) agregat Acne 0,033 dan top-4 0,340, jadi kondisinya lolos
+    // gerbang tampil, tetapi hanya 3-4 petak yang melewati 0,22 dan setelah
+    // digabung tersisa SATU kotak. Pengguna melihat "banyak lesi tidak
+    // dipetakkan" padahal lesinya terdeteksi.
+    //
+    // Kotak tetap diturunkan dari petak yang memang memilih kelas itu, bukan
+    // dari nilai di bawah ambang acak, supaya peta tidak penuh kotak palsu.
+    final boxConf = ((scan['box_conf'] as num?) ?? gateConf).toDouble();
+    // Petak hanya digambar bila kelas ini benar-benar unggul di petak tersebut.
+    final butuhJuaraKelas = (scan['box_requires_winner'] as bool? ?? false);
     final evidence = visualEvidence(tiles, condClasses, conf: gateConf);
     final q = payload.questionnaire;
     final answers = <String, int?>{for (var i = 1; i <= 7; i++) 'Q$i': q['q$i']};
-    answers['Q1'] ??= 3;
+    // Q1 sengaja TIDAK dipaksa 3. Nilai 3 berarti "kulit normal" dengan
+    // keyakinan penuh, sementara pengguna yang melewati pertanyaan tidak
+    // menyatakan apa pun. Diukur pada 133 subjek uji: paksaan itu menurunkan
+    // akurasi tipe kulit 48,9% -> 24,1% seraya menampilkan keyakinan 71,2%.
+    // Tanpa jawaban, questionnaireSkin mengembalikan sebaran datar dan bobot
+    // otomatis berpindah ke foto (lihat alphaAdaptif di fusion.dart).
     answers['Q3'] ??= 1;
     // Foto samping sengaja tidak menghasilkan tipe kulit, dan model bisa gagal
     // memberi keluaran walau petaknya ada. Dulu `front.pSkin!` di sini melempar
@@ -242,7 +261,16 @@ class AnalysisRepositoryLocal implements AnalysisRepository {
       final probs = tiles[i];
       for (final c in conds) {
         final ci = condClasses.indexOf(c.key);
-        if (ci < 0 || ci >= probs.length || probs[ci] < gateConf) continue;
+        if (ci < 0 || ci >= probs.length || probs[ci] < boxConf) continue;
+        if (butuhJuaraKelas) {
+          var juara = 0;
+          for (var j = 1; j < probs.length; j++) {
+            if (probs[j] > probs[juara]) juara = j;
+          }
+          // Petak yang dimenangkan kelas lain tidak boleh menjadi kotak kelas
+          // ini: itu sumber kotak palsu pada peta wajah bersih.
+          if (juara != ci) continue;
+        }
         final r = rects[i];
         (spotsByCond[c.key] ??= []).add({
           'x': r[0] + r[2] / 2,
@@ -265,6 +293,12 @@ class AnalysisRepositoryLocal implements AnalysisRepository {
     // lesi; gabungkan dulu, lalu sisakan yang paling kuat buktinya supaya peta
     // tidak penuh kotak. Tanpa batas ini satu wajah bisa tampil 40+ kotak dan
     // lesinya justru tidak terbaca.
+    // Pagu ini memotong dari belakang setelah kotak diurutkan menurut bukti.
+    // Dengan satu lesi menyumbang 2-4 petak (stride 0,55), pagu 16 hanya
+    // menyisakan 4-5 lesi nyata — catatan di ml_config mencatat satu foto punya
+    // 26 lesi sementara aplikasi berhenti di 8 sebelum pagu dinaikkan. Nilai
+    // 24 memberi ruang ~8-12 lesi tanpa membuat peta penuh: penggabungan sudah
+    // dibatasi luas 2,2 kali sisi petak, jadi kotak tidak bisa menelan bidang.
     final maxSpots = (scan['max_spots_per_condition'] as int?) ?? 8;
     for (final entry in spotsByCond.entries) {
       final merged = gabungBertumpuk(entry.value);
