@@ -29,13 +29,13 @@ List<double> fuse(List<double> pm, List<double> pq, double alpha, String rule) {
   ]);
 }
 
-/// Jawaban kuesioner: kunci `Q1`..`Q7`, null = tidak diisi.
+/// Jawaban kuesioner: kunci `q1`..`q7`, null = tidak diisi.
 typedef Answers = Map<String, int?>;
 
-/// Q1 (+Q4, 6-Q5) -> indeks keberminyakan -> keanggotaan Gaussian per tipe kulit.
+/// q1 (+q4, 6-q5) -> indeks keberminyakan -> keanggotaan Gaussian per tipe kulit.
 ///
 /// Bila pengguna tidak menjawab satu pun, hasilnya sebaran datar. Sebelumnya
-/// pemanggil memaksa `Q1 = 3`, yang berarti "kulit normal" dengan keyakinan
+/// pemanggil memaksa `q1 = 3`, yang berarti "kulit normal" dengan keyakinan
 /// penuh — padahal tidak ada jawaban. Pada 133 subjek uji, memaksa Q1=3
 /// menjatuhkan akurasi tipe kulit dari 48,9% (CNN saja) ke 24,1%, karena CNN
 /// yang benar ditimpa oleh asumsi yang tidak pernah dibuat pengguna.
@@ -44,9 +44,12 @@ List<double> questionnaireSkin(Answers a, Map<String, dynamic> cfg) {
   final mu = (cfg['skin_mu'] as Map).cast<String, num>();
   final sigma = (cfg['skin_sigma'] as num).toDouble();
   final vals = <double>[
-    if (a['Q1'] != null) a['Q1']!.toDouble(),
-    if (a['Q4'] != null) a['Q4']!.toDouble(),
-    if (a['Q5'] != null) 6 - a['Q5']!.toDouble(),
+    // Kunci jawaban = huruf kecil (`q1`..`q7`), sama dengan yang ditulis
+    // questionnaire_page.dart. Dulu di sini `Q1`/`Q4`/`Q5`, sehingga tidak
+    // pernah cocok dengan data dan seluruh jawaban diabaikan.
+    if (a['q1'] != null) a['q1']!.toDouble(),
+    if (a['q4'] != null) a['q4']!.toDouble(),
+    if (a['q5'] != null) 6 - a['q5']!.toDouble(),
   ];
   if (vals.isEmpty) {
     return [for (final _ in classes) 1 / classes.length];
@@ -63,7 +66,7 @@ List<double> questionnaireSkin(Answers a, Map<String, dynamic> cfg) {
 ///
 /// [punyaJawaban] disimpulkan dari `null` di map jawaban, bukan dari bentuk
 /// distribusinya. Percobaan pertama memakai entropi distribusi dan hasilnya
-/// salah: jawaban tenang seperti Q1=3, Q4=3, Q5=1 menghasilkan distribusi yang
+/// salah: jawaban tenang seperti q1=3, q4=3, q5=1 menghasilkan distribusi yang
 /// hampir datar, sehingga bobotnya ikut melonjak ke 0,90 dan foto menimpa
 /// jawaban yang sah. Diukur pada satu analisis nyata di perangkat, aturan
 /// entropi menampilkan "kering 29%" padahal foto menunjuk berminyak 43%.
@@ -72,7 +75,7 @@ List<double> questionnaireSkin(Answers a, Map<String, dynamic> cfg) {
 /// semula; pengguna melewati pertanyaan -> foto yang menentukan.
 ///
 /// Latar belakang angkanya, pada 133 subjek uji tipe kulit: akurasi CNN saja
-/// 48,9% (acak 33,3%). Memaksa Q1=3 saat pengguna tidak menjawab menjatuhkan
+/// 48,9% (acak 33,3%). Memaksa q1=3 saat pengguna tidak menjawab menjatuhkan
 /// akurasi ke 24,1% sementara layar menampilkan keyakinan 71,2% (ECE 0,471).
 /// Menyerahkan kasus tanpa jawaban ke foto memulihkan akurasi ke 48,9% dengan
 /// keyakinan tampil 48,3% (ECE 0,03) — angka rendah itu jujur.
@@ -82,14 +85,17 @@ double alphaTipeKulit({
   required double alphaTanpaJawaban,
 }) => punyaJawaban ? alphaDasar : alphaTanpaJawaban;
 
-/// Q3 (jerawat meradang), Q6 (komedo), Q7 (bekas jerawat) -> softmax(beta * bukti).
+/// q3 (jerawat meradang), q6 (komedo), q7 (bekas jerawat) -> softmax(beta * bukti).
 List<double> questionnaireCondition(Answers a, Map<String, dynamic> cfg) {
   final classes = (cfg['classes'] as List).cast<String>();
   final beta = (cfg['beta'] as num).toDouble();
   final acne = (cfg['acne_group'] as List).cast<String>();
   final comedo = (cfg['comedo_group'] as List).cast<String>();
   double ev(String q) => a[q] == null ? 0.5 : (a[q]! - 1) / 4;
-  final e3 = ev('Q3'), e6 = ev('Q6'), e7 = ev('Q7');
+  // Kunci huruf kecil, sama dengan sumber datanya (`assets/mock/questionnaire.json`
+  // memakai id `q1`..`q7`). Versi huruf besar membuat kondisi dari kuesioner
+  // selalu netral 0,5 — jerawat dan bekas jerawat tidak pernah terbantu jawaban.
+  final e3 = ev('q3'), e6 = ev('q6'), e7 = ev('q7');
   final e = <String, double>{
     for (final c in acne) c: e3,
     for (final c in comedo) c: e6,
@@ -126,7 +132,7 @@ double _round(double v, int digits) {
   return (v * f).roundToDouble() / f;
 }
 
-/// Port `predict_profile`: kalibrasi CNN, fusion dengan kuesioner, flag sensitif (Q2 >= 4).
+/// Port `predict_profile`: kalibrasi CNN, fusion dengan kuesioner, flag sensitif (q2 >= 4).
 SkinProfile predictProfile({
   required List<double> pSkinCnn,
   required List<double> pCondCnn,
@@ -154,7 +160,7 @@ SkinProfile predictProfile({
   // Q1, Q4, Q5 adalah pertanyaan yang menyusun tipe kulit.
   final pqSkin = questionnaireSkin(answers, skinCfg);
   final punyaJawabanSkin =
-      answers['Q1'] != null || answers['Q4'] != null || answers['Q5'] != null;
+      answers['q1'] != null || answers['q4'] != null || answers['q5'] != null;
   final ps = fuse(
     calibrate(pSkinCnn, (skinCfg['T'] as num).toDouble()),
     pqSkin,
@@ -183,7 +189,7 @@ SkinProfile predictProfile({
   return SkinProfile(
     pSkin: {for (var i = 0; i < sc.length; i++) sc[i]: _round(psc[i], 4)},
     pCond: {for (var i = 0; i < cc.length; i++) cc[i]: _round(pcc[i], 4)},
-    sensitive: (answers['Q2'] ?? 0) >= 4,
+    sensitive: (answers['q2'] ?? 0) >= 4,
   );
 }
 

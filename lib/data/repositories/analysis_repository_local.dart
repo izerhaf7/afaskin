@@ -162,14 +162,23 @@ class AnalysisRepositoryLocal implements AnalysisRepository {
     final butuhJuaraKelas = (scan['box_requires_winner'] as bool? ?? false);
     final evidence = visualEvidence(tiles, condClasses, conf: gateConf);
     final q = payload.questionnaire;
-    final answers = <String, int?>{for (var i = 1; i <= 7; i++) 'Q$i': q['q$i']};
+    // Kunci jawaban dari kuesioner adalah huruf KECIL (`q1`..`q7`) — lihat
+    // `_answers` di questionnaire_page.dart dan `assets/mock/questionnaire.json`.
+    // Dulu di sini dibaca `q['q$i']` lalu dipetakan ke `Q$i`, sehingga
+    // `answers['Q1']` SELALU null: seluruh jawaban pengguna dibuang tanpa
+    // terlihat, dan keyakinan tipe kulit keluar sebagai CNN mentah (terukur
+    // 52% di emulator padahal jawaban lengkap sudah diisi).
+    //
+    // Sekarang dibaca apa adanya dengan kunci kecil, dan `fusion.dart` memakai
+    // kunci kecil yang sama.
+    final answers = <String, int?>{for (var i = 1; i <= 7; i++) 'q$i': q['q$i']};
     // Q1 sengaja TIDAK dipaksa 3. Nilai 3 berarti "kulit normal" dengan
     // keyakinan penuh, sementara pengguna yang melewati pertanyaan tidak
     // menyatakan apa pun. Diukur pada 133 subjek uji: paksaan itu menurunkan
     // akurasi tipe kulit 48,9% -> 24,1% seraya menampilkan keyakinan 71,2%.
     // Tanpa jawaban, questionnaireSkin mengembalikan sebaran datar dan bobot
     // otomatis berpindah ke foto (lihat alphaAdaptif di fusion.dart).
-    answers['Q3'] ??= 1;
+    answers['q3'] ??= 1;
     // Foto samping sengaja tidak menghasilkan tipe kulit, dan model bisa gagal
     // memberi keluaran walau petaknya ada. Dulu `front.pSkin!` di sini melempar
     // TypeError dan seluruh analisis berhenti dengan pesan "kesalahan saat
@@ -259,35 +268,57 @@ class AnalysisRepositoryLocal implements AnalysisRepository {
     final spotsByCond = <String, List<Map<String, Object>>>{};
     for (var i = 0; i < tiles.length && i < rects.length; i++) {
       final probs = tiles[i];
+
+      // SATU PETAK HANYA BOLEH MENJADI SATU KOTAK.
+      //
+      // Dulu setiap kelas yang lolos `boxConf` membuat kotaknya sendiri untuk
+      // petak yang sama. Akibatnya satu petak menghasilkan kotak Acne dan kotak
+      // Scars di posisi yang PERSIS sama; kotak yang digambar belakangan
+      // menutupi yang lebih dulu. Terukur di emulator: legenda menampilkan
+      // "Jerawat 2" (merah) dan "Bekas jerawat 5" (biru), tetapi seluruh kotak
+      // di peta tampak biru karena 2 kotak merah tertimbun kotak biru — warna
+      // per kelasnya benar, hanya tidak pernah terlihat.
+      //
+      // Perbaikannya: pilih satu kelas terbaik per petak dari kelas yang MEMANG
+      // sedang ditampilkan. Cakupan tidak berkurang (petak yang lolos tetap
+      // menghasilkan kotak), yang hilang hanya kotak kembar yang menimpa.
+      var ciTerbaik = -1;
+      var pTerbaik = 0.0;
       for (final c in conds) {
         final ci = condClasses.indexOf(c.key);
         if (ci < 0 || ci >= probs.length || probs[ci] < boxConf) continue;
-        if (butuhJuaraKelas) {
-          var juara = 0;
-          for (var j = 1; j < probs.length; j++) {
-            if (probs[j] > probs[juara]) juara = j;
-          }
-          // Petak yang dimenangkan kelas lain tidak boleh menjadi kotak kelas
-          // ini: itu sumber kotak palsu pada peta wajah bersih.
-          if (juara != ci) continue;
+        if (probs[ci] > pTerbaik) {
+          pTerbaik = probs[ci];
+          ciTerbaik = ci;
         }
-        final r = rects[i];
-        (spotsByCond[c.key] ??= []).add({
-          'x': r[0] + r[2] / 2,
-          'y': r[1] + r[3] / 2,
-          'size': r[2],
-          // Nama enum di JSON berhuruf kecil ('acne'), sedangkan c.key
-          // berhuruf besar ('Acne'). Tanpa toLowerCase, spot dibaca kembali
-          // sebagai `unknown` sehingga warnanya jatuh ke warna cadangan.
-          'label': c.key.toLowerCase(),
-          'region': regions[i],
-          // Model membaca kunci ini sebagai `view_index`. Sebelumnya ditulis
-          // 'view', sehingga seluruh lesi dari foto samping terbaca sebagai
-          // foto depan dan kotaknya menempel di posisi yang salah pada foto
-          // wajah depan.
-          'view_index': tileView[i],
-        });
       }
+      if (ciTerbaik < 0) continue;
+      final c = conds.firstWhere((e) => condClasses.indexOf(e.key) == ciTerbaik);
+      if (butuhJuaraKelas) {
+        var juara = 0;
+        for (var j = 1; j < probs.length; j++) {
+          if (probs[j] > probs[juara]) juara = j;
+        }
+        // Petak yang dimenangkan kelas lain tidak boleh menjadi kotak kelas
+        // ini: itu sumber kotak palsu pada peta wajah bersih.
+        if (juara != ciTerbaik) continue;
+      }
+      final r = rects[i];
+      (spotsByCond[c.key] ??= []).add({
+        'x': r[0] + r[2] / 2,
+        'y': r[1] + r[3] / 2,
+        'size': r[2],
+        // Nama enum di JSON berhuruf kecil ('acne'), sedangkan c.key
+        // berhuruf besar ('Acne'). Tanpa toLowerCase, spot dibaca kembali
+        // sebagai `unknown` sehingga warnanya jatuh ke warna cadangan.
+        'label': c.key.toLowerCase(),
+        'region': regions[i],
+        // Model membaca kunci ini sebagai `view_index`. Sebelumnya ditulis
+        // 'view', sehingga seluruh lesi dari foto samping terbaca sebagai
+        // foto depan dan kotaknya menempel di posisi yang salah pada foto
+        // wajah depan.
+        'view_index': tileView[i],
+      });
     }
     // Patch bertumpuk (stride 0,6 patch) menghasilkan beberapa kotak untuk satu
     // lesi; gabungkan dulu, lalu sisakan yang paling kuat buktinya supaya peta

@@ -30,7 +30,7 @@ void main() {
 
   group('questionnaireSkin', () {
     test('tanpa jawaban menghasilkan sebaran datar, bukan "normal"', () {
-      final pq = questionnaireSkin(const {'Q1': null}, cfg);
+      final pq = questionnaireSkin(const {'q1': null}, cfg);
       for (final v in pq) {
         expect(v, closeTo(1 / 3, 1e-9),
             reason: 'tidak ada jawaban = tidak ada informasi');
@@ -38,17 +38,17 @@ void main() {
     });
 
     test('Q1=3 tetap berarti normal bila memang dijawab', () {
-      final pq = questionnaireSkin(const {'Q1': 3}, cfg);
+      final pq = questionnaireSkin(const {'q1': 3}, cfg);
       expect(pq[1], greaterThan(0.6), reason: 'Q1=3 memang "normal"');
     });
 
     test('Q1 ekstrem memberi keyakinan tinggi', () {
-      final pq = questionnaireSkin(const {'Q1': 1}, cfg);
+      final pq = questionnaireSkin(const {'q1': 1}, cfg);
       expect(pq[0], greaterThan(0.85));
     });
 
     test('Q4 dan Q5 saja sudah cukup membentuk distribusi', () {
-      final pq = questionnaireSkin(const {'Q4': 5, 'Q5': 1}, cfg);
+      final pq = questionnaireSkin(const {'q4': 5, 'q5': 1}, cfg);
       expect(pq[2], greaterThan(pq[0]),
           reason: 'T-zone berminyak dan tidak kering = oily');
     });
@@ -96,14 +96,14 @@ void main() {
         );
 
     test('CNN yakin berminyak: tanpa jawaban, hasilnya berminyak', () {
-      final p = jalankan(const {'Q1': null}, const [0.06, 0.08, 0.86]);
+      final p = jalankan(const {'q1': null}, const [0.06, 0.08, 0.86]);
       expect(p.pSkin['oily']!, greaterThan(p.pSkin['dry']!));
       expect(p.pSkin['oily']!, greaterThan(p.pSkin['normal']!));
     });
 
     test('tanpa jawaban, keyakinan tidak mengklaim 70%', () {
       // Akurasi tipe kulit tanpa jawaban 48,9%; keyakinan di layar harus dekat.
-      final p = jalankan(const {'Q1': null}, const [0.5, 0.3, 0.2]);
+      final p = jalankan(const {'q1': null}, const [0.5, 0.3, 0.2]);
       final c = p.pSkin.values.reduce(math.max);
       expect(c, lessThan(0.70),
           reason: '70% adalah klaim yang tidak didukung data');
@@ -117,14 +117,14 @@ void main() {
       // (0,52), tetapi kuesioner harus tetap didengar: hasilnya berminyak.
       // Ini yang membedakan "ada jawaban" dari "tidak ada jawaban".
       final p = jalankan(
-          const {'Q1': 3, 'Q4': 3, 'Q5': 1}, const [0.52, 0.15, 0.33]);
+          const {'q1': 3, 'q4': 3, 'q5': 1}, const [0.52, 0.15, 0.33]);
       expect(p.pSkin['oily']!, greaterThan(p.pSkin['dry']!),
           reason: '6-Q5=5 menunjuk berminyak; jawaban sah tidak boleh diabaikan');
     });
 
     test('jawaban tegas menaikkan keyakinan di atas kasus tanpa jawaban', () {
-      final tegas = jalankan(const {'Q1': 5}, const [0.5, 0.3, 0.2]);
-      final kosong = jalankan(const {'Q1': null}, const [0.5, 0.3, 0.2]);
+      final tegas = jalankan(const {'q1': 5}, const [0.5, 0.3, 0.2]);
+      final kosong = jalankan(const {'q1': null}, const [0.5, 0.3, 0.2]);
       final cT = tegas.pSkin.values.reduce(math.max);
       final cK = kosong.pSkin.values.reduce(math.max);
       expect(cT, greaterThan(cK));
@@ -133,7 +133,7 @@ void main() {
     });
 
     test('semua probabilitas berjumlah 1', () {
-      final p = jalankan(const {'Q1': 3}, const [0.5, 0.3, 0.2]);
+      final p = jalankan(const {'q1': 3}, const [0.5, 0.3, 0.2]);
       expect(p.pSkin.values.reduce((a, b) => a + b), closeTo(1.0, 1e-3));
     });
   });

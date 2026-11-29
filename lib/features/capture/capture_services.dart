@@ -66,19 +66,34 @@ class PluginGalleryPicker implements GalleryPicker {
 
   @override
   Future<GalleryAccessState> ensureAccess() async {
-    // On Android 13+ media picked through the Photo Picker is granted per-URI,
-    // so the permission is neither declared nor needed. permission_handler
-    // reports it as "denied" there, so only ask where it is meaningful.
+    // JANGAN mencegah pengguna membuka galeri.
+    //
+    // Sejarahnya: fungsi ini dulu memblokir dengan pesan "butuh izin membaca
+    // galeri" kalau `Permission.storage` ditolak. Di Android 13+ izin itu
+    // memang tidak pernah diberikan, karena pemilih foto sistem memberi akses
+    // per-berkas tanpa izin apa pun. Akibatnya tombol galeri mati total di
+    // Android 13+ — terukur di emulator Pixel 8 (Android 15, API 35) dan
+    // terbukti bukan soal pengguna menolak.
+    //
+    // Dua percobaan sebelumnya mencoba menebak versi Android (lewat
+    // `PermissionStatus.isPermanentlyDenied`, lalu lewat
+    // `Platform.operatingSystemVersion`) dan keduanya tetap memblokir. Jadi
+    // pencegatan itu dibuang: izin tetap DIMINTA (supaya Android 10-12
+    // memunculkan dialog seperti biasa), tetapi hasilnya tidak dipakai untuk
+    // memblokir. Yang menentukan adalah hasil pemilihnya sendiri — kalau berkas
+    // benar-benar tidak bisa dibuka, `pick()` melempar dan pesannya muncul dari
+    // sana, bukan dari dugaan di sini.
     if (!Platform.isAndroid) return GalleryAccessState.granted;
-    final status = await Permission.storage.status;
-    if (status.isGranted || status.isLimited) return GalleryAccessState.granted;
-    if (status.isPermanentlyDenied || status.isRestricted) {
-      return GalleryAccessState.denied;
+    try {
+      final status = await Permission.storage.status;
+      if (!status.isGranted && !status.isLimited && !status.isPermanentlyDenied) {
+        await Permission.storage.request();
+      }
+    } on Object {
+      // permission_handler gagal (mis. izin tidak dideklarasikan). Bukan
+      // alasan untuk memblokir; pemilih foto tetap dicoba.
     }
-    final asked = await Permission.storage.request();
-    return asked.isGranted || asked.isLimited
-        ? GalleryAccessState.granted
-        : GalleryAccessState.denied;
+    return GalleryAccessState.granted;
   }
 
   @override
@@ -86,12 +101,26 @@ class PluginGalleryPicker implements GalleryPicker {
     final file = await _picker.pickImage(source: ImageSource.gallery);
     if (file == null) return null;
     final bytes = await file.readAsBytes();
-    await deleteIfOwnedCopy(file.path);
+    // Foto dari galeri TIDAK PERNAH dihapus, termasuk salinan sementara yang
+    // dibuat image_picker di cache aplikasi.
+    //
+    // Alasannya pengalaman pengguna, bukan teknis. `deleteIfOwnedCopy` hanya
+    // menghapus berkas di dalam cache, dan untuk banyak versi image_picker itu
+    // memang salinan — tetapi pada sebagian perangkat/pemilih path yang
+    // dikembalikan menunjuk berkas asli, dan satu bug lama menghapus foto
+    // pengguna. Aturan yang diminta tegas: foto dari galeri dibiarkan, hanya
+    // foto hasil kamera yang dihapus. Salinan sementara di cache tidak perlu
+    // dibersihkan di sini — Android membersihkan direktori cache sendiri, dan
+    // ukurannya hanya beberapa ratus kilobyte per analisis.
     return bytes;
   }
 }
 
 /// Deletes a file only if it really is a temporary copy owned by this app.
+///
+/// HANYA untuk foto hasil kamera (`takePicture`). Foto dari galeri tidak boleh
+/// melewati fungsi ini sama sekali: yang diminta adalah "foto dari galeri
+/// dibiarkan, foto dari kamera dihapus".
 ///
 /// The previous version deleted whatever path the picker returned. image_picker
 /// usually copies the selection into the app's cache directory, but that is an

@@ -123,7 +123,7 @@ void main() {
   });
 
   test('fusion: kuesioner tipe kulit sesuai rumus notebook 05', () {
-    final p = questionnaireSkin({'Q1': 5, 'Q4': 5, 'Q5': 1}, skinCfg);
+    final p = questionnaireSkin({'q1': 5, 'q4': 5, 'q5': 1}, skinCfg);
     expect(p.reduce((a, b) => a + b), closeTo(1, 1e-9));
     expect(p.last, greaterThan(0.9)); // oily
   });

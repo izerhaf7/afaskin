@@ -94,4 +94,76 @@ void main() {
       }
     });
   });
+
+
+  group('aturan peta: berdekatan jadi satu', () {
+    // Keluhan pengguna: "hasil petak masih belum mencakup semua, tapi malah
+    // beberapa petak menumpuk". Aturan yang dipilih adalah versi lama —
+    // petak yang berdekatan disatukan menjadi satu area.
+    //
+    // Pendekatan lain sudah diukur dan ditolak pada geometri petak aplikasi
+    // (scripts/eksperimen/banding_gabung.py, 24 wajah sintetis):
+    //
+    //   buang tumpukan (aturan sekarang) : cakupan 95,0%, tumpuk 6,0
+    //   gabung semua tanpa batas         : cakupan 92,2%, tumpuk 0,0, tetapi
+    //                                      satu kotak 5,5x sisi petak (raksasa)
+    //   gabung semua batas 2,4x          : cakupan 95,7%, tumpuk 22,7
+    //   NMS radius 1,0x                  : cakupan 48,1% (ikut membuang lesi)
+    //
+    // NMS membuang lesi sungguhan, dan "gabung semua" menukar tumpukan dengan
+    // kotak raksasa. Jadi aturan lama dipertahankan; yang diperbaiki adalah
+    // lesi yang TIDAK terpetakkan, lewat ambang kotak yang terpisah dari
+    // ambang bukti visual (box_conf).
+
+    test('tiga petak yang menutupi satu lesi menjadi satu area', () {
+      // Jarak pusat WAJIB sesuai stride aplikasi: 0,55 x sisi petak. Dengan
+      // size 0,074 jaraknya 0,0407, bukan 0,045. Memakai jarak yang lebih
+      // lebar membuat penggabungan meleset dan tesnya mengukur kesalahan
+      // fixture, bukan perilaku kode: 3 petak berjarak 0,045 menghasilkan
+      // sebaran 0,164 yang memang di atas batas 2,2 x 0,074 = 0,163.
+      const size = 0.074;
+      const jarak = 0.55 * size;
+      final hasil = gabungBertumpuk([
+        _spot(x: 0.30, y: 0.30, size: size),
+        _spot(x: 0.30 + jarak, y: 0.30, size: size),
+        _spot(x: 0.30 + 2 * jarak, y: 0.30, size: size),
+      ]);
+      expect(hasil, hasLength(1),
+          reason: 'petak berdekatan satu lesi = satu kotak');
+    });
+
+    test('empat petak berderet mulai terpecah (batas 2,2 sisi petak)', () {
+      // Batas ini disengaja: kalau semua panjang ikut menyatu, satu baris pipi
+      // menjadi satu kotak raksasa.
+      const size = 0.074;
+      const jarak = 0.55 * size;
+      final hasil = gabungBertumpuk([
+        for (var i = 0; i < 4; i++)
+          _spot(x: 0.30 + i * jarak, y: 0.30, size: size),
+      ]);
+      expect(hasil.length, greaterThan(1));
+      for (final h in hasil) {
+        expect(h['size'] as double, lessThanOrEqualTo(2.2 * size + 1e-9),
+            reason: 'tidak ada kotak yang melewati batas sebaran');
+      }
+    });
+
+    test('bidang jerawat yang lebar tetap terpecah, bukan satu kotak', () {
+      final spots = <Map<String, Object>>[
+        for (var iy = 0; iy < 4; iy++)
+          for (var ix = 0; ix < 4; ix++)
+            _spot(x: 0.40 + ix * 0.06, y: 0.55 + iy * 0.06),
+      ];
+      expect(gabungBertumpuk(spots).length, greaterThan(1),
+          reason: 'satu bidang tidak boleh menelan seluruh pipi');
+    });
+
+    test('kondisi berbeda tidak pernah disatukan', () {
+      final hasil = gabungBertumpuk([
+        _spot(x: 0.30, y: 0.30, label: 'acne'),
+        _spot(x: 0.31, y: 0.31, label: 'scars'),
+      ]);
+      expect(hasil, hasLength(2));
+    });
+  });
 }

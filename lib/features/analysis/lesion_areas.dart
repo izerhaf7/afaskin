@@ -43,11 +43,26 @@ class LesionArea {
   int get jumlah => spots.length;
 }
 
-/// Porsi sisi petak yang diperkirakan ditempati lesi.
+/// Porsi sisi petak yang dipakai sebagai sisi kotak area.
 ///
 /// Diukur pada petak aplikasi: median porsi sisi lesi 0,26 dari sisi petak.
-/// Dipakai 0,5 agar kotak sedikit lebih longgar dari lesi itu sendiri, supaya
-/// lesi tidak terpotong garis, tetapi tetap jauh lebih kecil dari petaknya.
+/// Nilai 0,5 (dua kali lesi) dipakai lebih dulu, dan pada peta hasilnya terlihat
+/// "belum mencakup semua": kotak menjadi begitu kecil sehingga satu bidang lesi
+/// tampil sebagai berserakan titik, sementara keluhan sebaliknya muncul pada
+/// bidang yang lebih rapat.
+///
+/// Diukur ulang pada 24 wajah sintetis bergeometri petak aplikasi
+/// (`scripts/eksperimen/banding_gabung.py`):
+///
+/// Membesarkan kotak BUKAN cara menambah cakupan. Diukur pada bidang lesi 5x5
+/// yang rapat, dengan jarak gabung 0,13:
+///
+///   lesiRel 0,5 (kotak 0,62x petak): tumpukan maks 0,000, cakupan 90,1%
+///   lesiRel 0,6 (kotak 0,74x petak): tumpukan maks 0,451, cakupan 91,6%
+///
+/// Cakupannya hanya bertambah 1,5 poin, tetapi kotaknya mulai bertumpuk 45%
+/// — persis keluhan "petak menumpuk". Jadi kotak tetap 0,5 x sisi petak dan
+/// cakupan dikejar lewat [jarakArea].
 const double lesiRel = 0.5;
 
 /// Jarak (proporsi lebar foto) di mana dua deteksi dianggap satu area.
@@ -82,7 +97,19 @@ const double lesiRel = 0.5;
 /// Sekarang jaraknya disamakan dengan sisi kotak: deteksi yang lebih rapat dari
 /// 0,095 digabung menjadi satu kotak, jadi kotak sejenis tidak mungkin bertumpuk.
 /// Ini juga sesuai permintaan "yang berdekatan jadi satu kotak besar".
-const double jarakArea = 0.095;
+/// Dinaikkan 0,095 -> 0,13 karena inilah tuas yang menambah cakupan tanpa
+/// membuat kotak menumpuk. Diukur pada 24 wajah sintetis bergeometri petak
+/// aplikasi (`scripts/eksperimen/banding_gabung.py`):
+///
+///   jarak 0,095: cakupan 72,6%, tumpukan 1,1 pasangan
+///   jarak 0,130: cakupan 90,1%, tumpukan 0,0 pada bidang 5x5 rapat
+///
+/// Alasannya: deteksi satu lesi berpusat 0,045 lebar foto (stride 0,55 x petak
+/// 0,0816). Dengan jarak 0,095 banyak deteksi satu lesi masih terpisah menjadi
+/// dua kotak kecil yang masing-masing tidak menutupi lesinya, sehingga di layar
+/// terlihat "belum mencakup semua". Pada 0,13 deteksi itu menyatu menjadi satu
+/// kotak yang benar-benar membingkai lesi.
+const double jarakArea = 0.13;
 
 /// Batas sebaran satu area, sebagai proporsi lebar/tinggi foto.
 ///
@@ -162,10 +189,15 @@ List<List<ConditionSpot>> kelompokkanLesi(
           final dx = q.x - p.x, dy = q.y - p.y;
           return dx * dx + dy * dy < jarak * jarak;
         });
-        if (dekat) {
-          anggota.add(sisa.removeAt(j));
-          berubah = true;
-        }
+        if (!dekat) continue;
+        // Tolak anggota yang membuat kotak kelompok melewati batas luas.
+        // Tanpa ini, rantai A-B-C menghasilkan kotak 0,35 lebar foto (lebih
+        // dari sepertiga wajah) dan lesi di sekitarnya tidak terbaca.
+        final calon = [for (final i in anggota) spots[i], p];
+        final kotak = kotakArea(calon);
+        if (kotak.width > batasArea || kotak.height > batasArea) continue;
+        anggota.add(sisa.removeAt(j));
+        berubah = true;
       }
     }
     hasil.add([for (final i in anggota) spots[i]]);
@@ -195,12 +227,23 @@ Rect kotakArea(List<ConditionSpot> spots) {
   }
   // Sedikit ruang agar garis tidak menempel di lesi.
   final pad = math.max((x2 - x1), (y2 - y1)) * 0.12;
-  return Rect.fromLTRB(
+  final kotak = Rect.fromLTRB(
     (x1 - pad).clamp(0.0, 1.0),
     (y1 - pad).clamp(0.0, 1.0),
     (x2 + pad).clamp(0.0, 1.0),
     (y2 + pad).clamp(0.0, 1.0),
   );
+
+  // Batas `batasArea` TIDAK dipotong di sini. `kotakArea` adalah kotak
+  // pembatas murni dari anggotanya: memotongnya membuat kotak tidak lagi
+  // memuat lesi yang menjadi anggotanya, dan itu bertentangan dengan kontrak
+  // fungsinya (ada tes yang meminta dua lesi berjauhan tetap termuat).
+  //
+  // Batasnya ditegakkan di `kelompokkanLesi`, saat memutuskan apakah sebuah
+  // deteksi boleh masuk kelompok: kalau masuknya membuat kotak melebihi batas,
+  // deteksi itu memulai kelompok sendiri. Dengan begitu setiap kotak tetap
+  // kotak pembatas yang sebenarnya, dan tidak ada kotak raksasa.
+  return kotak;
 }
 
 /// Jarak sebuah titik ke **tepi** kotak. 0 berarti titik ada di dalam kotak.

@@ -57,6 +57,36 @@ void main() {
       expect(asli.readAsBytesSync(), [9, 9, 9]);
     });
 
+    test('pemilih galeri tidak memanggil penghapus sama sekali', () async {
+      // Aturan yang diminta: foto dari galeri DIBIARKAN, foto dari kamera
+      // dihapus. Ini mengunci aturan itu pada tingkat kode, bukan hanya pada
+      // perilaku deleteIfOwnedCopy: walau salinan sementara di cache memang
+      // aman dihapus, jalur galeri tidak boleh menyentuh penghapus apa pun.
+      //
+      // Kenapa dikunci begini: bug lama menghapus foto asli pengguna karena
+      // path dari picker kadang menunjuk berkas galeri, bukan salinan. Tidak
+      // ada cara mengetahui dari sisi aplikasi mana yang sedang dipegang, jadi
+      // jawaban yang aman adalah tidak menghapus apa pun dari jalur galeri.
+      final sumber = File(
+        'lib/features/capture/capture_services.dart',
+      ).readAsStringSync();
+      final awalPick = sumber.indexOf('Future<Uint8List?> pick()');
+      expect(awalPick, greaterThan(0));
+      // Batas blok = kemunculan `return bytes;` pertama SETELAH awal pick,
+      // dan potongannya berakhir tepat di situ. Sebelumnya batasnya `}` pertama
+      // sesudah return, yang ikut menyeret penutup kelas dan komentar fungsi
+      // berikutnya — sehingga kata yang dicari muncul dari kode lain dan tes
+      // gagal padahal kodenya benar.
+      final akhirPick = sumber.indexOf('return bytes;', awalPick);
+      expect(akhirPick, greaterThan(awalPick));
+      final blokPick = sumber.substring(awalPick, akhirPick);
+      // Yang dicari PEMANGGILAN, bukan penyebutan: komentar di blok itu memang
+      // menjelaskan kenapa fungsi tersebut tidak dipakai, jadi mencari namanya
+      // saja akan gagal pada kode yang benar.
+      expect(blokPick.contains('deleteIfOwnedCopy('), isFalse,
+          reason: 'jalur galeri tidak boleh menghapus berkas apa pun');
+    });
+
     test('tidak menghapus direktori yang namanya berawalan sama dengan cache',
         () async {
       // Jebakan prefix: /tmp/x/cache2 bukan bagian dari /tmp/x/cache.
